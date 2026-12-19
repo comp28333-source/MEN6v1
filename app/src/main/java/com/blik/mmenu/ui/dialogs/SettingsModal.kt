@@ -713,7 +713,7 @@ private fun GeneralSettingsTab(
                 vm.showImportModal.value = true
             }
             NeuActionPill("Сброс вида", tokens, isDanger = true, modifier = Modifier.weight(1f)) {
-                scope.launch {
+                run {
                     vm.updateSettings(true) { cur ->
                         MenuSettings(
                             pinnedIds = cur.pinnedIds,
