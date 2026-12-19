@@ -231,6 +231,12 @@ class MainActivity : FragmentActivity() {
                     val ok = ImageAndFileUtils.writeTextToUri(this@MainActivity, uri, content)
                     withContext(Dispatchers.Main) {
                         vm.showToast(if (ok) "Файл сохранён" else "Ошибка сохранения")
+                        activeWindowId?.let { id ->
+                            vm.webViewPool[id]?.evaluateJavascript(
+                                "if(window.__onAndroidSaveDone) window.__onAndroidSaveDone($ok, '${if (ok) "Файл сохранён" else "Ошибка сохранения"}');",
+                                null
+                            )
+                        }
                     }
                 }
             }
@@ -273,7 +279,16 @@ class MainActivity : FragmentActivity() {
                 vaultItem != null -> vm.dismissVaultPrompt()
                 showPwdModal -> vm.showPasswordModal.value = false
                 showSettings -> vm.showSettingsModal.value = false
-                isWorkspaceOpen -> vm.minimizeWorkspace()
+                isWorkspaceOpen -> {
+                    val activeWv = activeWindowId?.let { vm.webViewPool[it] }
+                    if (!splitMode && activeWv != null) {
+                        activeWv.evaluateJavascript("(function(){ return window.__neuDispatchBack ? window.__neuDispatchBack() : false; })()") { res ->
+                            if (res != "true") vm.minimizeWorkspace()
+                        }
+                    } else {
+                        vm.minimizeWorkspace()
+                    }
+                }
                 navStack.isNotEmpty() -> vm.exitCategory()
                 !settings.systemLauncherEnabled -> {
                     val now = System.currentTimeMillis()

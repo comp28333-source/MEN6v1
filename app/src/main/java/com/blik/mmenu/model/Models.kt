@@ -161,7 +161,8 @@ data class OpenWindowState(
     val itemId: String,
     val title: String,
     val isFullscreen: Boolean,
-    val errors: List<String> = emptyList()
+    val errors: List<String> = emptyList(),
+    val reloadVersion: Int = 0
 )
 
 object AppPresets {

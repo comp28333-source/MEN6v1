@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Color as AndroidColor
 import android.net.Uri
+import android.os.Message
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.ValueCallback
@@ -46,7 +47,13 @@ import com.blik.mmenu.util.DeviceStatsUtils
 import com.blik.mmenu.util.ImageAndFileUtils
 import com.blik.mmenu.viewmodel.*
 import kotlinx.serialization.encodeToString
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 import kotlin.math.roundToInt
+
+private val bridgeHttpExecutor = Executors.newCachedThreadPool()
 
 @Composable
 fun WorkspaceOverlay(
@@ -62,6 +69,9 @@ fun WorkspaceOverlay(
 ) {
     val activeWin = remember(openWindows, activeWindowId) {
         openWindows.find { it.itemId == activeWindowId }
+    }
+    val secondWin = remember(openWindows, splitSecondId) {
+        openWindows.find { it.itemId == splitSecondId }
     }
     val activeItem = remember(allItems, activeWindowId) {
         allItems.find { it.id == activeWindowId }
@@ -116,11 +126,9 @@ fun WorkspaceOverlay(
                         }
                     }
                     if (openWindows.size >= 2) {
-                        WorkspaceIconBtn(
-                            icon = Icons.Rounded.ViewColumn,
-                            tokens = tokens,
-                            active = splitMode
-                        ) { vm.toggleSplitView(false) }
+                        WorkspaceIconBtn(Icons.Rounded.ViewColumn, tokens, active = splitMode) {
+                            vm.toggleSplitView(false)
+                        }
                     }
                     WorkspacePillBtn("⧉ ${openWindows.size}", tokens) {
                         vm.showTaskSwitcher.value = true
@@ -145,18 +153,20 @@ fun WorkspaceOverlay(
             }
 
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                val r1 = activeWin?.reloadVersion ?: 0
+                val r2 = secondWin?.reloadVersion ?: 0
                 if (splitMode && splitSecondId != null && activeWindowId != null && splitSecondId != activeWindowId) {
                     val secondItem = allItems.find { it.id == splitSecondId }
                     if (isLandscape) {
                         Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             if (activeItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight().border(2.dp, tokens.accent.copy(alpha = 0.65f))) {
-                                    BlockWebViewHost(vm, activeItem, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, activeItem, r1, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                             if (secondItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    BlockWebViewHost(vm, secondItem, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, secondItem, r2, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                         }
@@ -164,18 +174,18 @@ fun WorkspaceOverlay(
                         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             if (activeItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth().border(2.dp, tokens.accent.copy(alpha = 0.65f))) {
-                                    BlockWebViewHost(vm, activeItem, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, activeItem, r1, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                             if (secondItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    BlockWebViewHost(vm, secondItem, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, secondItem, r2, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                         }
                     }
                 } else if (activeItem != null) {
-                    BlockWebViewHost(vm, activeItem, onRequestSaveFile, onRequestWebFileChooser)
+                    BlockWebViewHost(vm, activeItem, r1, onRequestSaveFile, onRequestWebFileChooser)
                 }
             }
         }
@@ -219,10 +229,11 @@ fun WorkspaceOverlay(
 private fun BlockWebViewHost(
     vm: MenuViewModel,
     item: MenuItem,
+    reloadVersion: Int,
     onRequestSaveFile: (filename: String, content: String) -> Unit,
     onRequestWebFileChooser: (ValueCallback<Array<Uri>>, Array<String>) -> Unit
 ) {
-    key(item.id) {
+    key(item.id, reloadVersion) {
         AndroidView(
             modifier = Modifier.fillMaxSize(),
             factory = { ctx ->
@@ -239,6 +250,7 @@ private fun BlockWebViewHost(
                         settings.allowFileAccess = true
                         settings.allowContentAccess = true
                         settings.javaScriptCanOpenWindowsAutomatically = true
+                        settings.setSupportMultipleWindows(true)
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
@@ -255,12 +267,46 @@ private fun BlockWebViewHost(
                                 onRequestWebFileChooser(filePathCallback, types)
                                 return true
                             }
+
+                            override fun onCreateWindow(
+                                view: WebView?,
+                                isDialog: Boolean,
+                                isUserGesture: Boolean,
+                                resultMsg: Message?
+                            ): Boolean {
+                                val hitUrl = view?.hitTestResult?.extra
+                                if (!hitUrl.isNullOrBlank() && (hitUrl.startsWith("http://") || hitUrl.startsWith("https://"))) {
+                                    runCatching {
+                                        ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(hitUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                    }
+                                    return false
+                                }
+                                val tempWv = WebView(ctx)
+                                tempWv.webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(v: WebView?, request: WebResourceRequest?): Boolean {
+                                        val u = request?.url?.toString()
+                                        if (!u.isNullOrBlank()) {
+                                            runCatching {
+                                                ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(u)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                                            }
+                                        }
+                                        tempWv.destroy()
+                                        return true
+                                    }
+                                }
+                                val transport = resultMsg?.obj as? WebView.WebViewTransport
+                                transport?.webView = tempWv
+                                resultMsg?.sendToTarget()
+                                return true
+                            }
                         }
 
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                                 val url = request?.url?.toString() ?: return false
-                                if (url.startsWith("https://mmenu6.local") || url.startsWith("about:") || url.startsWith("data:") || url.startsWith("blob:")) {
+                                if (url.startsWith("http://") || url.startsWith("https://") ||
+                                    url.startsWith("about:") || url.startsWith("data:") || url.startsWith("blob:")
+                                ) {
                                     return false
                                 }
                                 return runCatching {
@@ -270,16 +316,16 @@ private fun BlockWebViewHost(
                             }
                         }
 
-                        setDownloadListener { url, _, contentDisposition, mimeType, _ ->
+                        setDownloadListener { url, _, contentDisposition, _, _ ->
                             if (url.startsWith("blob:") || url.startsWith("data:")) {
                                 val guessName = Regex("""filename[^;=\n]*=((['"]).*?\2|[^;\n]*)""")
                                     .find(contentDisposition ?: "")?.groupValues?.getOrNull(1)
                                     ?.trim('"', '\'', ' ') ?: "download.txt"
                                 val jsFetch = """
                                     (function(){
-                                      fetch(${org.json.JSONObject.quote(url)})
+                                      fetch(${JSONObject.quote(url)})
                                         .then(function(r){ return r.text(); })
-                                        .then(function(t){ if(window.NativeMenuBridge) NativeMenuBridge.saveFile(${org.json.JSONObject.quote(guessName)}, t); })
+                                        .then(function(t){ if(window.NativeMenuBridge) NativeMenuBridge.saveFile(${JSONObject.quote(guessName)}, t); })
                                         .catch(function(){});
                                     })();
                                 """.trimIndent()
@@ -355,6 +401,53 @@ private class NativeBlockJsBridge(
     }
 
     @JavascriptInterface
+    fun httpFetch(reqId: String, urlStr: String, method: String, headersJson: String, bodyStr: String) {
+        bridgeHttpExecutor.execute {
+            var status = 0
+            var respBody = ""
+            var respHeadersJson = "{}"
+            var errMsg = ""
+            try {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    requestMethod = method.uppercase().ifBlank { "GET" }
+                    connectTimeout = 15000
+                    readTimeout = 25000
+                    instanceFollowRedirects = true
+                    runCatching {
+                        val hObj = JSONObject(headersJson.ifBlank { "{}" })
+                        val keys = hObj.keys()
+                        while (keys.hasNext()) {
+                            val k = keys.next()
+                            setRequestProperty(k, hObj.optString(k, ""))
+                        }
+                    }
+                    if (bodyStr.isNotEmpty() && requestMethod != "GET" && requestMethod != "HEAD") {
+                        doOutput = true
+                        outputStream.use { it.write(bodyStr.toByteArray(Charsets.UTF_8)) }
+                    }
+                }
+                status = conn.responseCode
+                val stream = if (status in 200..399) conn.inputStream else conn.errorStream
+                respBody = stream?.bufferedReader(Charsets.UTF_8)?.use { it.readText() } ?: ""
+                val outH = JSONObject()
+                conn.headerFields?.forEach { (k, v) ->
+                    if (k != null && !v.isNullOrEmpty()) outH.put(k.lowercase(), v.joinToString(", "))
+                }
+                respHeadersJson = outH.toString()
+                conn.disconnect()
+            } catch (e: Throwable) {
+                errMsg = e.message ?: "Network error"
+            }
+
+            val cbJs = "if(window.__neuResolveFetch) window.__neuResolveFetch(" +
+                "${JSONObject.quote(reqId)}, $status, $respHeadersJson, ${JSONObject.quote(respBody)}, ${JSONObject.quote(errMsg)});"
+            vm.webViewPool[blockId]?.post {
+                vm.webViewPool[blockId]?.evaluateJavascript(cbJs, null)
+            }
+        }
+    }
+
+    @JavascriptInterface
     fun reportError(msg: String) {
         vm.appendBlockError(blockId, msg)
     }
@@ -381,6 +474,13 @@ private class NativeBlockJsBridge(
     }
 
     @JavascriptInterface
+    fun minimizeWorkspace() {
+        vm.webViewPool[blockId]?.post {
+            vm.minimizeWorkspace()
+        }
+    }
+
+    @JavascriptInterface
     fun closeBlock() {
         vm.webViewPool[blockId]?.post {
             vm.closeBlockWindow(blockId)
@@ -395,12 +495,16 @@ private fun buildBlockHtml(
     sharedDataJson: String,
     tokensJson: String
 ): String {
+    val code = item.code
+    val hasHtmlTag = Regex("<\\s*!doctype|<\\s*html[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(code)
     val cssVars = tokens.toCssVariablesMap().entries.joinToString("\n      ") { "${it.key}: ${it.value};" }
+    val bodyPad = if (hasHtmlTag) "0" else "14px"
+
     val adaptCss = if (item.adaptTheme) {
         """
         :where(*, *::before, *::after) { box-sizing: border-box; }
         :where(html, body) {
-          margin: 0; padding: 14px; min-height: 100%;
+          margin: 0; padding: $bodyPad; min-height: 100%;
           background: var(--bg); color: var(--text);
           font-family: var(--font-family); font-size: var(--font-size);
           letter-spacing: var(--letter-spacing);
@@ -420,10 +524,6 @@ private fun buildBlockHtml(
           box-shadow: calc(var(--shadow-depth) * -0.65) calc(var(--shadow-depth) * -0.65) calc(var(--shadow-blur) * 0.75) var(--shadow-light),
                       calc(var(--shadow-depth) * 0.75) calc(var(--shadow-depth) * 0.75) calc(var(--shadow-blur) * 0.8) var(--shadow-dark),
                       var(--neon-shadow, 0 0 0 transparent);
-        }
-        :where(button, .btn):active {
-          transform: scale(0.98);
-          box-shadow: inset 3px 3px 6px var(--shadow-dark), inset -2px -2px 5px var(--shadow-light);
         }
         :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="button"]):not([type="submit"]), textarea, select) {
           background: var(--input-bg); color: var(--text);
@@ -459,6 +559,10 @@ private fun buildBlockHtml(
         if (!saved.fields || typeof saved.fields !== 'object') saved.fields = {};
         if (!saved.custom || typeof saved.custom !== 'object') saved.custom = {};
         if (!shared || typeof shared !== 'object') shared = {};
+        // Самолечение повреждённых строк от предыдущей версии
+        Object.keys(saved.custom).forEach(function(k) {
+          if (saved.custom[k] === '[object Object]') delete saved.custom[k];
+        });
         window.MENU_THEME = $safeTokens;
 
         window.onerror = function(msg, src, line, col) {
@@ -469,7 +573,11 @@ private fun buildBlockHtml(
         });
 
         window.BlockState = {
-          get: function(k, defVal) { return Object.prototype.hasOwnProperty.call(saved.custom, k) ? saved.custom[k] : defVal; },
+          get: function(k, defVal) {
+            if (!Object.prototype.hasOwnProperty.call(saved.custom, k)) return defVal;
+            var v = saved.custom[k];
+            return v === '[object Object]' ? defVal : v;
+          },
           set: function(k, v) { saved.custom[k] = v; scheduleSave(); },
           remove: function(k) { delete saved.custom[k]; scheduleSave(); },
           all: function() { return saved.custom; },
@@ -483,7 +591,7 @@ private fun buildBlockHtml(
         };
 
         window.AndroidExporter = {
-          saveToDownloads: function(f, c) { window.BlockState.saveFile(f, c); return 'OK:' + f; },
+          saveToDownloads: function(f, c) { window.BlockState.saveFile(f, c); return 'PICKER'; },
           saveWithPicker: function(f, c) { window.BlockState.saveFile(f, c); }
         };
 
@@ -499,6 +607,92 @@ private fun buildBlockHtml(
           },
           all: function() { return shared; }
         };
+
+        // Поддержка Cordova deviceready / backbutton / exitApp
+        var hasBackListener = false;
+        var origDocAdd = document.addEventListener.bind(document);
+        document.addEventListener = function(type, fn, opts) {
+          if (type === 'backbutton') hasBackListener = true;
+          return origDocAdd(type, fn, opts);
+        };
+        if (!navigator.app) navigator.app = {};
+        navigator.app.exitApp = function() {
+          if (window.NativeMenuBridge) NativeMenuBridge.minimizeWorkspace();
+        };
+        window.__neuDispatchBack = function() {
+          if (hasBackListener) {
+            document.dispatchEvent(new Event('backbutton', { cancelable: true }));
+            return true;
+          }
+          return false;
+        };
+
+        // CORS / Private-Network fallback для fetch() через нативный мост
+        var pendingFetches = {};
+        var fetchSeq = 0;
+        window.__neuResolveFetch = function(reqId, status, headersObj, bodyText, errMsg) {
+          var cb = pendingFetches[reqId];
+          if (!cb) return;
+          delete pendingFetches[reqId];
+          if (errMsg || status === 0) {
+            cb.reject(new TypeError(errMsg || 'Network error'));
+            return;
+          }
+          try {
+            cb.resolve(new Response(bodyText, { status: status, headers: headersObj || {} }));
+          } catch (e) {
+            cb.resolve({
+              ok: status >= 200 && status < 300,
+              status: status,
+              headers: { get: function(k){ return (headersObj || {})[String(k).toLowerCase()] || null; } },
+              text: function(){ return Promise.resolve(bodyText); },
+              json: function(){ return Promise.resolve(JSON.parse(bodyText)); }
+            });
+          }
+        };
+
+        if (typeof window.fetch === 'function') {
+          var origFetch = window.fetch.bind(window);
+          window.fetch = function(input, init) {
+            var url = typeof input === 'string' ? input : (input && input.url ? input.url : '');
+            return origFetch(input, init).catch(function(err) {
+              if (!window.NativeMenuBridge || !/^https?:\/\//i.test(url) || (init && init.signal && init.signal.aborted)) {
+                throw err;
+              }
+              var method = (init && init.method) ? String(init.method) : 'GET';
+              var hdrs = {};
+              if (init && init.headers) {
+                if (typeof init.headers.forEach === 'function') init.headers.forEach(function(v, k){ hdrs[k] = v; });
+                else hdrs = init.headers;
+              }
+              var body = (init && init.body != null && typeof init.body === 'string') ? init.body : '';
+              if (init && init.body && typeof init.body !== 'string') throw err;
+              return new Promise(function(resolve, reject) {
+                var id = 'f_' + (++fetchSeq);
+                pendingFetches[id] = { resolve: resolve, reject: reject };
+                NativeMenuBridge.httpFetch(id, url, method, JSON.stringify(hdrs), body);
+              });
+            });
+          };
+        }
+
+        // Отложенная очистка blob URL и прямой перехват <a download> для CSV/JSON/TXT
+        if (window.URL && URL.revokeObjectURL) {
+          var origRevoke = URL.revokeObjectURL.bind(URL);
+          URL.revokeObjectURL = function(u) { setTimeout(function(){ origRevoke(u); }, 4000); };
+        }
+        document.addEventListener('click', function(e) {
+          var a = e.target && e.target.closest ? e.target.closest('a[download]') : null;
+          if (!a) return;
+          var href = a.getAttribute('href') || '';
+          if (href.indexOf('blob:') === 0 || href.indexOf('data:') === 0) {
+            e.preventDefault();
+            var fname = a.getAttribute('download') || 'export.txt';
+            origFetch ? origFetch(href).then(function(r){ return r.text(); }).then(function(t){
+              if (window.NativeMenuBridge) NativeMenuBridge.saveFile(fname, t);
+            }).catch(function(){}) : null;
+          }
+        }, true);
 
         if (navigator.clipboard && navigator.clipboard.writeText) {
           var origClip = navigator.clipboard.writeText.bind(navigator.clipboard);
@@ -577,24 +771,22 @@ private fun buildBlockHtml(
           if (typeof window.onSharedStateChange === 'function') window.onSharedStateChange(shared);
         };
 
-        document.addEventListener('DOMContentLoaded', function() {
+        origDocAdd('DOMContentLoaded', function() {
           restoreFields(); setTimeout(restoreFields, 80);
           var obs = new MutationObserver(function(muts) {
             for (var i = 0; i < muts.length; i++) { if (muts[i].target && muts[i].target.isContentEditable) { scheduleSave(); break; } }
           });
           if (document.body) obs.observe(document.body, { subtree: true, characterData: true, childList: true });
+          setTimeout(function(){ origDocAdd && document.dispatchEvent(new Event('deviceready')); }, 40);
         });
         window.addEventListener('load', restoreFields);
-        document.addEventListener('input', scheduleSave, true);
-        document.addEventListener('change', scheduleSave, true);
+        origDocAdd('input', scheduleSave, true);
+        origDocAdd('change', scheduleSave, true);
         window.addEventListener('pagehide', window.__neuFlushAutosave);
       })();
       </script>
     """.trimIndent()
 
-    // Безопасная вставка БЕЗ Regex.replaceFirst (чтобы символы $ в коде модулей никогда не вызывали краш!)
-    val code = item.code
-    val hasHtmlTag = Regex("<\\s*!doctype|<\\s*html[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(code)
     val injection = "\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n$bridgeStyle\n$bridgeScript\n"
     return if (hasHtmlTag) {
         val headMatch = Regex("<\\s*head[^>]*>", RegexOption.IGNORE_CASE).find(code)

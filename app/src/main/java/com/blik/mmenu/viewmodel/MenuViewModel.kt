@@ -497,7 +497,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     fun reloadBlockWindow(itemId: String) {
         flushBlockWindow(itemId)
         _openWindows.value = _openWindows.value.map {
-            if (it.itemId == itemId) it.copy(errors = emptyList()) else it
+            if (it.itemId == itemId) it.copy(errors = emptyList(), reloadVersion = it.reloadVersion + 1) else it
         }
         webViewPool.remove(itemId)?.destroy()
     }
