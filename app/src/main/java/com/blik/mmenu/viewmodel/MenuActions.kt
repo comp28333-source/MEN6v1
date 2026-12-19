@@ -1,0 +1,598 @@
+package com.blik.mmenu.viewmodel
+
+import androidx.lifecycle.viewModelScope
+import com.blik.mmenu.model.AppPresets
+import com.blik.mmenu.model.BackupPayload
+import com.blik.mmenu.model.BlockDataPayload
+import com.blik.mmenu.model.CategorySettings
+import com.blik.mmenu.model.MenuItem
+import com.blik.mmenu.model.MenuSettings
+import com.blik.mmenu.model.SingleBlockExport
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import java.util.UUID
+import kotlin.math.hypot
+import kotlin.math.roundToInt
+
+fun MenuViewModel.getDescendantIds(catId: String): Set<String> {
+    val all = _items.value
+    val result = mutableSetOf<String>()
+    val stack = ArrayDeque<String>()
+    stack.add(catId)
+    while (stack.isNotEmpty()) {
+        val id = stack.removeLast()
+        all.forEach { it ->
+            if (it.parentId == id && result.add(it.id)) {
+                if (it.type == "category") stack.add(it.id)
+            }
+        }
+    }
+    return result
+}
+
+fun MenuViewModel.findFreeDesktopSlot(parentId: String?, cols: Int = 4): Pair<Float, Float> {
+    val siblings = _items.value.filter { it.visible && it.parentId == parentId }
+    val stepX = 1f / cols.coerceIn(2, 8)
+    val stepY = 0.145f
+    for (row in 0 until 12) {
+        for (col in 0 until cols) {
+            val cx = (col * stepX + 0.02f).coerceIn(0f, 0.85f)
+            val cy = (row * stepY + 0.02f).coerceIn(0f, 0.86f)
+            val occupied = siblings.any { s ->
+                s.posX >= 0f && s.posY >= 0f && hypot((s.posX - cx).toDouble(), (s.posY - cy).toDouble()) < 0.09
+            }
+            if (!occupied) return cx to cy
+        }
+    }
+    return 0.05f to 0.05f
+}
+
+fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float, snap: Boolean) {
+    val cols = _settings.value.iconCols.toIntOrNull() ?: 4
+    val finalX: Float
+    val finalY: Float
+    if (snap) {
+        val stepX = 1f / cols.coerceIn(2, 8)
+        val stepY = 0.145f
+        finalX = (((normX / stepX).roundToInt()) * stepX + 0.015f).coerceIn(0.01f, 0.86f)
+        finalY = (((normY / stepY).roundToInt()) * stepY + 0.015f).coerceIn(0.01f, 0.86f)
+    } else {
+        finalX = normX.coerceIn(0f, 0.88f)
+        finalY = normY.coerceIn(0f, 0.88f)
+    }
+
+    var changedItem: MenuItem? = null
+    _items.value = _items.value.map { it ->
+        if (it.id == itemId) {
+            changedItem = it.copy(posX = finalX, posY = finalY)
+            changedItem!!
+        } else it
+    }
+    changedItem?.let { item ->
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) }
+    }
+}
+
+fun MenuViewModel.renameActiveTitle(newTitle: String) {
+    val clean = newTitle.trim()
+    val activeCat = getActiveCategory()
+    if (activeCat != null) {
+        val finalName = clean.ifBlank { "КАТЕГОРИЯ" }
+        var updated: MenuItem? = null
+        _items.value = _items.value.map {
+            if (it.id == activeCat.id) {
+                updated = it.copy(title = finalName)
+                updated!!
+            } else it
+        }
+        updated?.let { item -> viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) } }
+    } else {
+        updateSettings(persistNow = true) { it.copy(menuTitle = clean.ifBlank { "МЕНЮ" }) }
+    }
+}
+
+fun MenuViewModel.cycleTheme() {
+    val keys = AppPresets.THEMES.keys.toList()
+    val activeCat = getActiveCategory()
+    if (activeCat?.catSettings?.theme != null && activeCat.catSettings.theme != "inherit") {
+        val idx = keys.indexOf(activeCat.catSettings.theme).coerceAtLeast(0)
+        val next = keys[(idx + 1) % keys.size]
+        var updated: MenuItem? = null
+        _items.value = _items.value.map {
+            if (it.id == activeCat.id) {
+                updated = it.copy(catSettings = it.catSettings?.copy(theme = next))
+                updated!!
+            } else it
+        }
+        updated?.let { item -> viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) } }
+        showToast("Тема категории: ${AppPresets.THEMES[next]?.name}")
+        return
+    }
+    val curIdx = keys.indexOf(_settings.value.theme).coerceAtLeast(0)
+    val nextKey = keys[(curIdx + 1) % keys.size]
+    updateSettings(persistNow = true) { it.copy(theme = nextKey) }
+    showToast("Тема: ${AppPresets.THEMES[nextKey]?.name}")
+}
+
+fun MenuViewModel.saveCategory(
+    editId: String?,
+    title: String,
+    parentId: String?,
+    icon: String,
+    pinned: Boolean,
+    locked: Boolean,
+    catSettings: CategorySettings
+) {
+    if (locked && _passwordHash.value.isBlank()) {
+        showToast("Для замка задайте пароль/PIN (кнопка ключа)")
+    }
+    val cleanTitle = title.trim().ifBlank { "НОВАЯ КАТЕГОРИЯ" }
+    val all = _items.value.toMutableList()
+    val targetId: String
+    val savedItem: MenuItem
+
+    if (editId != null) {
+        val existing = all.find { it.id == editId && it.type == "category" }
+        val excluded = getDescendantIds(editId)
+        val safeParent = if (parentId != editId && !excluded.contains(parentId)) parentId else null
+        targetId = editId
+        savedItem = (existing ?: MenuItem(id = editId, type = "category")).copy(
+            parentId = safeParent,
+            title = cleanTitle,
+            icon = icon,
+            locked = locked,
+            catSettings = catSettings
+        )
+        val idx = all.indexOfFirst { it.id == editId }
+        if (idx >= 0) all[idx] = savedItem else all.add(savedItem)
+        showToast("Категория обновлена")
+    } else {
+        targetId = "cat_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+        val (px, py) = findFreeDesktopSlot(parentId)
+        val nextSort = (all.maxOfOrNull { it.sortOrder } ?: 0) + 1
+        savedItem = MenuItem(
+            id = targetId,
+            type = "category",
+            parentId = parentId,
+            title = cleanTitle,
+            icon = icon,
+            visible = true,
+            locked = locked,
+            posX = px,
+            posY = py,
+            sortOrder = nextSort,
+            catSettings = catSettings
+        )
+        all.add(savedItem)
+        showToast("Категория создана")
+    }
+
+    _items.value = all
+    updatePinState(targetId, pinned)
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(savedItem)
+        refreshStorageStats()
+    }
+}
+
+fun MenuViewModel.saveBlock(
+    editId: String?,
+    title: String,
+    parentId: String?,
+    icon: String,
+    code: String,
+    adaptTheme: Boolean,
+    fullscreen: Boolean,
+    pinned: Boolean,
+    locked: Boolean
+) {
+    val cleanTitle = title.trim().ifBlank { "НОВЫЙ БЛОК" }
+    val all = _items.value.toMutableList()
+    val targetId: String
+    val savedItem: MenuItem
+
+    if (locked && _passwordHash.value.isBlank()) {
+        showToast("Для замка задайте пароль/PIN (кнопка ключа)")
+    }
+
+    if (editId != null) {
+        val existing = all.find { it.id == editId }
+        targetId = editId
+        savedItem = (existing ?: MenuItem(id = editId, type = "block")).copy(
+            type = "block",
+            parentId = parentId,
+            title = cleanTitle,
+            icon = icon,
+            code = code,
+            adaptTheme = adaptTheme,
+            fullscreen = fullscreen,
+            locked = locked
+        )
+        val idx = all.indexOfFirst { it.id == editId }
+        if (idx >= 0) all[idx] = savedItem else all.add(savedItem)
+        showToast("Блок обновлён")
+    } else {
+        targetId = "blk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+        val (px, py) = findFreeDesktopSlot(parentId)
+        val nextSort = (all.maxOfOrNull { it.sortOrder } ?: 0) + 1
+        savedItem = MenuItem(
+            id = targetId,
+            type = "block",
+            parentId = parentId,
+            title = cleanTitle,
+            icon = icon,
+            code = code,
+            visible = true,
+            adaptTheme = adaptTheme,
+            fullscreen = fullscreen,
+            locked = locked,
+            posX = px,
+            posY = py,
+            sortOrder = nextSort
+        )
+        all.add(savedItem)
+        showToast("Блок добавлен")
+    }
+
+    _items.value = all
+    updatePinState(targetId, pinned)
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(savedItem)
+        refreshStorageStats()
+    }
+    if (_openWindows.value.any { it.itemId == targetId }) {
+        reloadBlockWindow(targetId)
+    }
+}
+
+fun MenuViewModel.addAndroidApps(apps: List<com.blik.mmenu.model.InstalledAppInfo>, parentId: String?) {
+    if (apps.isEmpty()) return
+    val all = _items.value.toMutableList()
+    val newItems = mutableListOf<MenuItem>()
+    var nextSort = (all.maxOfOrNull { it.sortOrder } ?: 0) + 1
+    apps.forEach { app ->
+        val (px, py) = findFreeDesktopSlotForBatch(all, parentId)
+        val item = MenuItem(
+            id = "app_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+            type = "app",
+            parentId = parentId,
+            title = app.label,
+            packageName = app.packageName,
+            visible = true,
+            posX = px,
+            posY = py,
+            sortOrder = nextSort++
+        )
+        all.add(item)
+        newItems.add(item)
+    }
+    _items.value = all
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItemsBatch(newItems)
+        refreshStorageStats()
+    }
+    showToast(if (apps.size == 1) "Добавлено: ${apps.first().label}" else "Добавлено приложений: ${apps.size}")
+}
+
+private fun findFreeDesktopSlotForBatch(list: List<MenuItem>, parentId: String?): Pair<Float, Float> {
+    val siblings = list.filter { it.visible && it.parentId == parentId }
+    val stepX = 0.25f
+    val stepY = 0.145f
+    for (row in 0 until 14) {
+        for (col in 0 until 4) {
+            val cx = (col * stepX + 0.02f).coerceIn(0f, 0.85f)
+            val cy = (row * stepY + 0.02f).coerceIn(0f, 0.86f)
+            val occupied = siblings.any { s ->
+                s.posX >= 0f && s.posY >= 0f && hypot((s.posX - cx).toDouble(), (s.posY - cy).toDouble()) < 0.09
+            }
+            if (!occupied) return cx to cy
+        }
+    }
+    return 0.05f to 0.05f
+}
+
+fun MenuViewModel.duplicateBlock(itemId: String) {
+    val orig = _items.value.find { it.id == itemId && it.type == "block" } ?: return
+    val (px, py) = findFreeDesktopSlot(orig.parentId)
+    val copy = orig.copy(
+        id = "blk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+        title = "${orig.title} (копия)",
+        badge = "",
+        statusText = "",
+        posX = px,
+        posY = py,
+        sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1,
+        lastOpenedAt = 0L,
+        openCount = 0
+    )
+    _items.value = _items.value + copy
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(copy)
+        refreshStorageStats()
+    }
+    showToast("Блок дублирован")
+}
+
+fun MenuViewModel.moveItemToParent(itemId: String, newParentId: String?, toastLabel: String? = null) {
+    val item = _items.value.find { it.id == itemId } ?: return
+    if (item.type == "category") {
+        val desc = getDescendantIds(item.id)
+        if (newParentId == item.id || (newParentId != null && desc.contains(newParentId))) {
+            showToast("Нельзя переместить папку саму в себя")
+            return
+        }
+    }
+    val (px, py) = findFreeDesktopSlot(newParentId)
+    val updated = item.copy(parentId = newParentId, posX = px, posY = py)
+    _items.value = _items.value.map { if (it.id == itemId) updated else it }
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
+    showToast(toastLabel ?: "Перемещено")
+}
+
+fun MenuViewModel.moveSiblingOrder(itemId: String, parentId: String?, delta: Int) {
+    val siblings = _items.value.filter { it.parentId == parentId }.toMutableList()
+    val idx = siblings.indexOfFirst { it.id == itemId }
+    val target = idx + delta
+    if (idx < 0 || target < 0 || target >= siblings.size) return
+    val tmp = siblings[idx]
+    siblings[idx] = siblings[target]
+    siblings[target] = tmp
+
+    val reindexed = siblings.mapIndexed { i, it -> it.copy(sortOrder = i) }
+    val map = reindexed.associateBy { it.id }
+    _items.value = _items.value.map { map[it.id] ?: it }
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(reindexed) }
+}
+
+fun MenuViewModel.deleteItemById(itemId: String) {
+    val item = _items.value.find { it.id == itemId } ?: return
+    val toRemove = if (item.type == "category") {
+        getDescendantIds(item.id) + item.id
+    } else {
+        setOf(item.id)
+    }
+    toRemove.forEach { closeBlockWindow(it, silent = true) }
+    _items.value = _items.value.filterNot { toRemove.contains(it.id) }
+    _navStack.value = _navStack.value.filterNot { toRemove.contains(it) }
+    if (toRemove.contains(manageParentId.value)) {
+        manageParentId.value = item.parentId
+    }
+    updateSettings(persistNow = true) { s ->
+        s.copy(pinnedIds = s.pinnedIds.filterNot { toRemove.contains(it) })
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+        db.deleteItems(toRemove)
+        refreshStorageStats()
+    }
+    showToast("Удалено")
+}
+
+fun MenuViewModel.togglePinItem(itemId: String) {
+    val cur = _settings.value.pinnedIds
+    val willPin = !cur.contains(itemId)
+    updatePinState(itemId, willPin)
+    showToast(if (willPin) "Закреплено в Доке" else "Убрано из Дока")
+}
+
+private fun MenuViewModel.updatePinState(itemId: String, pinned: Boolean) {
+    val cur = _settings.value.pinnedIds
+    if (pinned && !cur.contains(itemId)) {
+        updateSettings(persistNow = true) { it.copy(pinnedIds = it.pinnedIds + itemId) }
+    } else if (!pinned && cur.contains(itemId)) {
+        updateSettings(persistNow = true) { it.copy(pinnedIds = it.pinnedIds.filterNot { id -> id == itemId }) }
+    }
+}
+
+fun MenuViewModel.toggleLockItem(itemId: String) {
+    val item = _items.value.find { it.id == itemId } ?: return
+    val next = !item.locked
+    if (next && _passwordHash.value.isBlank()) {
+        showToast("Сначала задайте пароль/PIN (кнопка ключа)")
+    }
+    val updated = item.copy(locked = next)
+    _items.value = _items.value.map { if (it.id == itemId) updated else it }
+    if (!next) _unlockedVaultIds.value = _unlockedVaultIds.value - itemId
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
+    showToast(if (next) "Помещено в Сейф" else "Защита снята")
+}
+
+fun MenuViewModel.toggleVisibleItem(itemId: String) {
+    val item = _items.value.find { it.id == itemId } ?: return
+    val updated = item.copy(visible = !item.visible)
+    _items.value = _items.value.map { if (it.id == itemId) updated else it }
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
+}
+
+// --- Search ---
+
+suspend fun MenuViewModel.searchItems(query: String): List<MenuItem> = withContext(Dispatchers.IO) {
+    val q = query.trim().lowercase()
+    val all = _items.value
+    if (q.isBlank()) {
+        val recent = all.filter { it.type != "category" && it.lastOpenedAt > 0L }
+            .sortedByDescending { it.lastOpenedAt }
+            .take(8)
+        return@withContext recent.ifEmpty { all.take(15) }
+    }
+    val dataHitIds = db.searchBlockIdsByContent(q)
+    all.filter {
+        it.title.lowercase().contains(q) ||
+            it.statusText.lowercase().contains(q) ||
+            it.packageName.lowercase().contains(q) ||
+            dataHitIds.contains(it.id)
+    }.take(35)
+}
+
+// --- JS Bridge callbacks ---
+
+fun MenuViewModel.saveBlockDataFromJs(blockId: String, jsonStr: String) {
+    viewModelScope.launch(Dispatchers.IO) {
+        db.saveBlockDataJson(blockId, jsonStr)
+        refreshStorageStats()
+    }
+}
+
+fun MenuViewModel.updateBlockBadge(blockId: String, badge: String) {
+    var updated: MenuItem? = null
+    _items.value = _items.value.map {
+        if (it.id == blockId) {
+            updated = it.copy(badge = badge)
+            updated!!
+        } else it
+    }
+    updated?.let { item -> viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) } }
+}
+
+fun MenuViewModel.updateBlockStatus(blockId: String, statusText: String) {
+    var updated: MenuItem? = null
+    _items.value = _items.value.map {
+        if (it.id == blockId) {
+            updated = it.copy(statusText = statusText)
+            updated!!
+        } else it
+    }
+    updated?.let { item -> viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) } }
+}
+
+fun MenuViewModel.setSharedStateValue(key: String, valStr: String) {
+    val next = _sharedData.value.toMutableMap().apply { put(key, valStr) }
+    _sharedData.value = next
+    viewModelScope.launch(Dispatchers.IO) { db.saveSharedData(next) }
+    syncSharedStateToWebViews(next)
+}
+
+fun MenuViewModel.removeSharedStateValue(key: String) {
+    val next = _sharedData.value.toMutableMap().apply { remove(key) }
+    _sharedData.value = next
+    viewModelScope.launch(Dispatchers.IO) { db.saveSharedData(next) }
+    syncSharedStateToWebViews(next)
+}
+
+private fun MenuViewModel.syncSharedStateToWebViews(shared: Map<String, String>) {
+    val jsonStr = db.json.encodeToString(shared)
+    val safeJs = "if(window.__neuSyncShared) window.__neuSyncShared($jsonStr);"
+    webViewPool.values.forEach { wv ->
+        wv.post { wv.evaluateJavascript(safeJs, null) }
+    }
+}
+
+// --- Export & Import ---
+
+suspend fun MenuViewModel.buildFullBackupJson(): String = withContext(Dispatchers.IO) {
+    flushAllOpenBlocks()
+    val payload = BackupPayload(
+        settings = _settings.value,
+        items = _items.value,
+        blockData = db.loadAllBlockData(),
+        sharedData = _sharedData.value,
+        passwordHash = _passwordHash.value
+    )
+    db.json.encodeToString(payload)
+}
+
+suspend fun MenuViewModel.buildSingleBlockJson(itemId: String): String? = withContext(Dispatchers.IO) {
+    val item = _items.value.find { it.id == itemId && it.type == "block" } ?: return@withContext null
+    val rawData = db.loadBlockDataJson(item.id)
+    val payload = db.parseBlockDataCompat(rawData)
+    db.json.encodeToString(SingleBlockExport(item = item, blockData = payload))
+}
+
+fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
+    val raw = rawInput.trim()
+    if (raw.isBlank()) {
+        showToast("Вставьте данные")
+        return
+    }
+    if (raw.startsWith("<!doctype", ignoreCase = true) || raw.startsWith("<html", ignoreCase = true)) {
+        val titleMatch = Regex("<title[^>]*>([\\s\\S]*?)</title>", RegexOption.IGNORE_CASE).find(raw)
+        val title = titleMatch?.groupValues?.getOrNull(1)?.trim().takeUnless { it.isNullOrBlank() } ?: "HTML-БЛОК"
+        saveBlock(null, title, targetParentId, "", raw, adaptTheme = true, fullscreen = false, pinned = false, locked = false)
+        showImportModal.value = false
+        return
+    }
+
+    viewModelScope.launch(Dispatchers.IO) {
+        val parsedOk = runCatching {
+            val rootObj = db.json.parseToJsonElement(raw).jsonObject
+            if (rootObj.containsKey("menuBlockExport") && rootObj.containsKey("item")) {
+                val single = db.json.decodeFromJsonElement(SingleBlockExport.serializer(), rootObj)
+                val newId = "blk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+                val (px, py) = findFreeDesktopSlot(targetParentId)
+                val newItem = single.item.copy(
+                    id = newId,
+                    type = "block",
+                    parentId = targetParentId,
+                    posX = px,
+                    posY = py
+                )
+                withContext(Dispatchers.Main) {
+                    _items.value = _items.value + newItem
+                }
+                db.upsertItem(newItem)
+                single.blockData?.let { db.saveBlockDataJson(newId, db.json.encodeToString(it)) }
+                withContext(Dispatchers.Main) {
+                    showImportModal.value = false
+                    showToast("Блок «${newItem.title}» импортирован")
+                }
+                refreshStorageStats()
+                return@launch
+            }
+
+            // Full BackupPayload (compatible with web mMenu6 exports too!)
+            val settingsEl = rootObj["settings"]?.let { db.json.decodeFromJsonElement(MenuSettings.serializer(), it) }
+            val itemsEl = rootObj["items"]?.let {
+                db.json.decodeFromString<List<MenuItem>>(it.toString())
+            } ?: emptyList()
+
+            val blockDataMap = linkedMapOf<String, BlockDataPayload>()
+            (rootObj["blockData"] as? JsonObject)?.forEach { (bId, el) ->
+                db.parseBlockDataCompat(el.toString())?.let { blockDataMap[bId] = it }
+            }
+
+            val sharedMap = linkedMapOf<String, String>()
+            (rootObj["sharedData"] as? JsonObject)?.forEach { (k, v) ->
+                sharedMap[k] = v.toString().trim('"')
+            }
+            val pwd = rootObj["passwordHash"]?.toString()?.trim('"') ?: ""
+
+            val normalized = normalizeItems(itemsEl).mapIndexed { idx, it ->
+                if (it.posX < 0f || it.posY < 0f) {
+                    val col = idx % 4
+                    val row = idx / 4
+                    it.copy(posX = (col * 0.25f + 0.02f), posY = (row * 0.145f + 0.02f).coerceIn(0f, 0.86f))
+                } else it
+            }
+
+            val backup = BackupPayload(
+                settings = settingsEl,
+                items = normalized,
+                blockData = blockDataMap,
+                sharedData = sharedMap,
+                passwordHash = pwd
+            )
+            db.replaceAllState(backup)
+            withContext(Dispatchers.Main) {
+                closeAllBlockWindows()
+                if (settingsEl != null) _settings.value = settingsEl
+                _items.value = normalized
+                _sharedData.value = sharedMap
+                _passwordHash.value = pwd
+                _navStack.value = emptyList()
+                _unlockedVaultIds.value = emptySet()
+                showImportModal.value = false
+                showToast("Конфигурация загружена")
+            }
+            refreshStorageStats()
+        }.isSuccess
+
+        if (!parsedOk) {
+            withContext(Dispatchers.Main) {
+                showToast("Ошибка: некорректный JSON")
+            }
+        }
+    }
+}

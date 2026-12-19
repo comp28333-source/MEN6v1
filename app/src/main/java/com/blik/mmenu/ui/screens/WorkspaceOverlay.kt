@@ -1,0 +1,619 @@
+package com.blik.mmenu.ui.screens
+
+import android.annotation.SuppressLint
+import android.content.res.Configuration
+import android.graphics.Color as AndroidColor
+import android.view.ViewGroup
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.blik.mmenu.model.MenuItem
+import com.blik.mmenu.model.OpenWindowState
+import com.blik.mmenu.ui.theme.NeuThemeTokens
+import com.blik.mmenu.ui.theme.neuRaised
+import com.blik.mmenu.ui.theme.resolveThemeTokens
+import com.blik.mmenu.util.DeviceStatsUtils
+import com.blik.mmenu.util.ImageAndFileUtils
+import com.blik.mmenu.viewmodel.*
+import kotlinx.serialization.encodeToString
+import kotlin.math.roundToInt
+
+@Composable
+fun WorkspaceOverlay(
+    vm: MenuViewModel,
+    tokens: NeuThemeTokens,
+    openWindows: List<OpenWindowState>,
+    activeWindowId: String?,
+    splitMode: Boolean,
+    splitSecondId: String?,
+    allItems: List<MenuItem>,
+    onRequestSaveFile: (filename: String, content: String) -> Unit
+) {
+    val activeWin = remember(openWindows, activeWindowId) {
+        openWindows.find { it.itemId == activeWindowId }
+    }
+    val activeItem = remember(allItems, activeWindowId) {
+        allItems.find { it.id == activeWindowId }
+    }
+    val isFullscreen = activeItem?.fullscreen == true
+    val errCount = activeWin?.errors?.size ?: 0
+    val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    // Live theme sync into all open WebViews
+    LaunchedEffect(tokens, openWindows.size) {
+        val tokensJson = vm.db.json.encodeToString(tokens.toCssVariablesMap())
+        val js = "if(window.__neuApplyTheme) window.__neuApplyTheme($tokensJson);"
+        vm.webViewPool.values.forEach { wv ->
+            wv.post { wv.evaluateJavascript(js, null) }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(tokens.bg)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            // TopBar (hidden in Fullscreen mode)
+            if (!isFullscreen) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(tokens.surface)
+                        .border(1.dp, tokens.borderColor)
+                        .padding(horizontal = 8.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                ) {
+                    WorkspacePillBtn("← Меню", tokens) { vm.minimizeWorkspace() }
+
+                    Text(
+                        text = tokens.formatText(activeWin?.title ?: "БЛОК"),
+                        color = tokens.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = tokens.fontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { vm.showTaskSwitcher.value = true }
+                            .padding(horizontal = 6.dp)
+                    )
+
+                    if (errCount > 0) {
+                        WorkspacePillBtn("⚠ $errCount", tokens, tint = tokens.warning) {
+                            vm.showErrorConsole.value = true
+                        }
+                    }
+                    if (openWindows.size >= 2) {
+                        WorkspaceIconBtn(
+                            icon = Icons.Rounded.ViewColumn,
+                            tokens = tokens,
+                            active = splitMode
+                        ) { vm.toggleSplitView(false) }
+                    }
+                    WorkspacePillBtn("⧉ ${openWindows.size}", tokens) {
+                        vm.showTaskSwitcher.value = true
+                    }
+                    WorkspaceIconBtn(Icons.Rounded.Contrast, tokens) { vm.cycleTheme() }
+                    WorkspaceIconBtn(Icons.Rounded.Edit, tokens) {
+                        if (activeWindowId != null) {
+                            vm.flushBlockWindow(activeWindowId)
+                            vm.editingBlockId.value = activeWindowId
+                            vm.blockEditorParentId.value = activeItem?.parentId
+                            vm.prefillBlockCode.value = null
+                            vm.showBlockEditor.value = true
+                        }
+                    }
+                    WorkspaceIconBtn(Icons.Rounded.Refresh, tokens) {
+                        if (activeWindowId != null) vm.reloadBlockWindow(activeWindowId)
+                    }
+                    WorkspaceIconBtn(Icons.Rounded.Close, tokens, tint = tokens.danger) {
+                        if (activeWindowId != null) vm.closeBlockWindow(activeWindowId)
+                    }
+                }
+            }
+
+            // WebView Content Area (Single or Split View)
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                if (splitMode && splitSecondId != null && activeWindowId != null && splitSecondId != activeWindowId) {
+                    val secondItem = allItems.find { it.id == splitSecondId }
+                    if (isLandscape) {
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (activeItem != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .border(2.dp, tokens.accent.copy(alpha = 0.65f))
+                                ) {
+                                    BlockWebViewHost(vm, activeItem, onRequestSaveFile)
+                                }
+                            }
+                            if (secondItem != null) {
+                                Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                                    BlockWebViewHost(vm, secondItem, onRequestSaveFile)
+                                }
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            if (activeItem != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth()
+                                        .border(2.dp, tokens.accent.copy(alpha = 0.65f))
+                                ) {
+                                    BlockWebViewHost(vm, activeItem, onRequestSaveFile)
+                                }
+                            }
+                            if (secondItem != null) {
+                                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                    BlockWebViewHost(vm, secondItem, onRequestSaveFile)
+                                }
+                            }
+                        }
+                    }
+                } else if (activeItem != null) {
+                    BlockWebViewHost(vm, activeItem, onRequestSaveFile)
+                }
+            }
+        }
+
+        // Draggable Floating Pill in Fullscreen mode
+        if (isFullscreen) {
+            var pillOffset by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(14.dp)
+                    .offset { IntOffset(pillOffset.x.roundToInt(), pillOffset.y.roundToInt()) }
+                    .alpha(0.9f)
+                    .neuRaised(tokens, cornerRadius = 999.dp, depthScale = 0.85f)
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            pillOffset += dragAmount
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                WorkspacePillBtn("←", tokens) { vm.minimizeWorkspace() }
+                if (openWindows.size >= 2) {
+                    WorkspaceIconBtn(Icons.Rounded.ViewColumn, tokens, active = splitMode) {
+                        vm.toggleSplitView(false)
+                    }
+                }
+                WorkspacePillBtn("⧉", tokens) { vm.showTaskSwitcher.value = true }
+                WorkspaceIconBtn(Icons.Rounded.Close, tokens, tint = tokens.danger) {
+                    if (activeWindowId != null) vm.closeBlockWindow(activeWindowId)
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun BlockWebViewHost(
+    vm: MenuViewModel,
+    item: MenuItem,
+    onRequestSaveFile: (filename: String, content: String) -> Unit
+) {
+    val context = LocalContext.current
+
+    key(item.id) {
+        AndroidView(
+            modifier = Modifier.fillMaxSize(),
+            factory = { ctx ->
+                val existing = vm.webViewPool[item.id]
+                if (existing != null) {
+                    (existing.parent as? ViewGroup)?.removeView(existing)
+                    existing
+                } else {
+                    val wv = WebView(ctx).apply {
+                        setBackgroundColor(AndroidColor.TRANSPARENT)
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = true
+                        settings.allowContentAccess = true
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = true
+                        webChromeClient = WebChromeClient()
+                        webViewClient = WebViewClient()
+                    }
+
+                    val bridge = NativeBlockJsBridge(
+                        blockId = item.id,
+                        vm = vm,
+                        onSaveFile = onRequestSaveFile
+                    )
+                    wv.addJavascriptInterface(bridge, "NativeMenuBridge")
+
+                    val eff = vm.getEffectiveForItem(item)
+                    val itemTokens = resolveThemeTokens(eff)
+                    val savedJson = vm.db.loadBlockDataJson(item.id)
+                    val sharedJson = vm.db.json.encodeToString(vm.sharedData.value)
+                    val html = buildBlockHtml(
+                        item = item,
+                        tokens = itemTokens,
+                        savedDataJson = savedJson,
+                        sharedDataJson = sharedJson,
+                        tokensJson = vm.db.json.encodeToString(itemTokens.toCssVariablesMap())
+                    )
+                    wv.loadDataWithBaseURL("https://mmenu6.local/", html, "text/html", "UTF-8", null)
+                    vm.webViewPool[item.id] = wv
+                    wv
+                }
+            },
+            update = { wv ->
+                (wv.parent as? ViewGroup)?.let { parent ->
+                    // already attached cleanly
+                }
+            }
+        )
+    }
+}
+
+private class NativeBlockJsBridge(
+    private val blockId: String,
+    private val vm: MenuViewModel,
+    private val onSaveFile: (String, String) -> Unit
+) {
+    private val appCtx = vm.getApplication<android.app.Application>()
+
+    @JavascriptInterface
+    fun autosave(dataJson: String) {
+        vm.saveBlockDataFromJs(blockId, dataJson)
+    }
+
+    @JavascriptInterface
+    fun setBadge(badge: String) {
+        vm.updateBlockBadge(blockId, badge)
+    }
+
+    @JavascriptInterface
+    fun setStatus(statusText: String) {
+        vm.updateBlockStatus(blockId, statusText)
+    }
+
+    @JavascriptInterface
+    fun saveFile(filename: String, content: String) {
+        onSaveFile(filename.ifBlank { "export.txt" }, content)
+    }
+
+    @JavascriptInterface
+    fun sharedSet(key: String, valStr: String) {
+        vm.setSharedStateValue(key, valStr)
+    }
+
+    @JavascriptInterface
+    fun sharedRemove(key: String) {
+        vm.removeSharedStateValue(key)
+    }
+
+    @JavascriptInterface
+    fun reportError(msg: String) {
+        vm.appendBlockError(blockId, msg)
+    }
+
+    @JavascriptInterface
+    fun vibrate(ms: Long) {
+        DeviceStatsUtils.vibrate(appCtx, ms)
+    }
+
+    @JavascriptInterface
+    fun notify(title: String, text: String) {
+        DeviceStatsUtils.sendNotification(appCtx, title, text)
+    }
+
+    @JavascriptInterface
+    fun toast(msg: String) {
+        vm.showToast(msg)
+    }
+
+    @JavascriptInterface
+    fun copyText(text: String) {
+        ImageAndFileUtils.copyToClipboard(appCtx, text)
+        vm.showToast("Скопировано в буфер")
+    }
+
+    @JavascriptInterface
+    fun closeBlock() {
+        vm.webViewPool[blockId]?.post {
+            vm.closeBlockWindow(blockId)
+        }
+    }
+}
+
+private fun buildBlockHtml(
+    item: MenuItem,
+    tokens: NeuThemeTokens,
+    savedDataJson: String,
+    sharedDataJson: String,
+    tokensJson: String
+): String {
+    val cssVars = tokens.toCssVariablesMap().entries.joinToString("\n      ") { "${it.key}: ${it.value};" }
+    val adaptCss = if (item.adaptTheme) {
+        """
+        :where(*, *::before, *::after) { box-sizing: border-box; }
+        :where(html, body) {
+          margin: 0; padding: 14px; min-height: 100%;
+          background: var(--bg); color: var(--text);
+          font-family: var(--font-family); font-size: var(--font-size);
+          letter-spacing: var(--letter-spacing);
+        }
+        :where(h1, h2, h3, h4) {
+          color: var(--text); text-transform: var(--text-transform);
+          text-shadow: var(--text-shadow); letter-spacing: var(--letter-spacing);
+        }
+        :where(a) { color: var(--accent); }
+        :where(button, .btn, input[type="button"], input[type="submit"], input[type="reset"]) {
+          background: var(--surface); color: var(--text);
+          border: 1px solid var(--neon-border, var(--border-subtle));
+          border-radius: var(--radius); padding: 10px 14px;
+          font-family: var(--font-family); font-size: max(13px, calc(var(--font-size) * 0.85));
+          letter-spacing: var(--letter-spacing); text-transform: var(--text-transform);
+          cursor: pointer;
+          box-shadow: calc(var(--shadow-depth) * -0.65) calc(var(--shadow-depth) * -0.65) calc(var(--shadow-blur) * 0.75) var(--shadow-light),
+                      calc(var(--shadow-depth) * 0.75) calc(var(--shadow-depth) * 0.75) calc(var(--shadow-blur) * 0.8) var(--shadow-dark),
+                      var(--neon-shadow, 0 0 0 transparent);
+        }
+        :where(button, .btn):active {
+          transform: scale(0.98);
+          box-shadow: inset 3px 3px 6px var(--shadow-dark), inset -2px -2px 5px var(--shadow-light);
+        }
+        :where(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="color"]):not([type="button"]):not([type="submit"]), textarea, select) {
+          background: var(--input-bg); color: var(--text);
+          border: 1px solid var(--neon-border, var(--border-subtle));
+          border-radius: calc(var(--radius) * 0.85); padding: 10px 12px;
+          font-family: var(--font-family); font-size: max(14px, calc(var(--font-size) * 0.85));
+          box-shadow: inset 3px 3px 6px var(--shadow-dark), inset -2px -2px 5px var(--shadow-light);
+          outline: none;
+        }
+        :where(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--accent); }
+        :where(.card, .panel, .box) {
+          background: var(--surface);
+          border: 1px solid var(--neon-border, var(--border-subtle));
+          border-radius: calc(var(--radius) * 1.25); padding: 16px;
+          box-shadow: calc(var(--shadow-depth) * -0.8) calc(var(--shadow-depth) * -0.8) var(--shadow-blur) var(--shadow-light),
+                      var(--shadow-depth) var(--shadow-depth) var(--shadow-blur) var(--shadow-dark),
+                      var(--neon-shadow, 0 0 0 transparent);
+        }
+        """.trimIndent()
+    } else ""
+
+    val bridgeStyle = """
+      <style id="menu-theme-bridge">
+        :root { $cssVars }
+        $adaptCss
+      </style>
+    """.trimIndent()
+
+    val safeSaved = savedDataJson.ifBlank { "{}" }.replace("</script", "<\\/script")
+    val safeShared = sharedDataJson.ifBlank { "{}" }.replace("</script", "<\\/script")
+    val safeTokens = tokensJson.replace("</script", "<\\/script")
+
+    val bridgeScript = """
+      <script id="menu-autosave-bridge">
+      (function(){
+        var saved = $safeSaved;
+        var shared = $safeShared;
+        if (!saved || typeof saved !== 'object') saved = {};
+        if (!saved.fields || typeof saved.fields !== 'object') saved.fields = {};
+        if (!saved.custom || typeof saved.custom !== 'object') saved.custom = {};
+        if (!shared || typeof shared !== 'object') shared = {};
+        window.MENU_THEME = $safeTokens;
+
+        window.onerror = function(msg, src, line, col) {
+          if (window.NativeMenuBridge) NativeMenuBridge.reportError(String(msg) + (line ? ' (стр. ' + line + ')' : ''));
+        };
+        window.addEventListener('unhandledrejection', function(ev) {
+          if (window.NativeMenuBridge) NativeMenuBridge.reportError((ev && ev.reason) ? String(ev.reason) : 'Promise rejected');
+        });
+
+        window.BlockState = {
+          get: function(k, defVal) { return Object.prototype.hasOwnProperty.call(saved.custom, k) ? saved.custom[k] : defVal; },
+          set: function(k, v) { saved.custom[k] = String(v); scheduleSave(); },
+          remove: function(k) { delete saved.custom[k]; scheduleSave(); },
+          all: function() { return saved.custom; },
+          setBadge: function(t) { if (window.NativeMenuBridge) NativeMenuBridge.setBadge(t == null ? '' : String(t)); },
+          setStatus: function(t) { if (window.NativeMenuBridge) NativeMenuBridge.setStatus(t == null ? '' : String(t)); },
+          saveFile: function(name, content) { if (window.NativeMenuBridge) NativeMenuBridge.saveFile(name || 'file.txt', String(content || '')); },
+          vibrate: function(ms) { if (window.NativeMenuBridge) NativeMenuBridge.vibrate(ms || 20); },
+          notify: function(title, text) { if (window.NativeMenuBridge) NativeMenuBridge.notify(String(title || ''), String(text || '')); },
+          toast: function(msg) { if (window.NativeMenuBridge) NativeMenuBridge.toast(String(msg || '')); },
+          copyText: function(txt) { if (window.NativeMenuBridge) NativeMenuBridge.copyText(String(txt || '')); }
+        };
+
+        window.AndroidExporter = {
+          saveToDownloads: function(f, c) { window.BlockState.saveFile(f, c); return 'OK:' + f; },
+          saveWithPicker: function(f, c) { window.BlockState.saveFile(f, c); }
+        };
+
+        window.SharedState = {
+          get: function(k, defVal) { return Object.prototype.hasOwnProperty.call(shared, k) ? shared[k] : defVal; },
+          set: function(k, v) { shared[k] = String(v); if (window.NativeMenuBridge) NativeMenuBridge.sharedSet(k, String(v)); },
+          remove: function(k) { delete shared[k]; if (window.NativeMenuBridge) NativeMenuBridge.sharedRemove(k); },
+          all: function() { return shared; }
+        };
+
+        function getFieldKey(el, counters) {
+          if (el.id) return 'id:' + el.id;
+          if (el.type === 'radio' && el.name) return 'radio:' + el.name;
+          if (el.name) { var nk = 'name:' + el.name; counters[nk] = (counters[nk] || 0) + 1; return nk + '#' + counters[nk]; }
+          var tk = 'tag:' + el.tagName; counters[tk] = (counters[tk] || 0) + 1; return tk + '#' + counters[tk];
+        }
+        function isTrackable(el) {
+          if (!el || (el.dataset && el.dataset.noAutosave !== undefined)) return false;
+          if (el.isContentEditable) return true;
+          var tag = el.tagName;
+          if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+          if (tag === 'INPUT') { var t = (el.type || 'text').toLowerCase(); return t !== 'password' && t !== 'file' && t !== 'button' && t !== 'submit' && t !== 'reset'; }
+          return false;
+        }
+        function collectFields() {
+          var counters = {}, fields = {}, nodes = document.querySelectorAll('input, textarea, select, [contenteditable="true"], [contenteditable=""]');
+          for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i]; if (!isTrackable(el)) continue;
+            var key = getFieldKey(el, counters);
+            if (el.isContentEditable) fields[key] = el.innerHTML;
+            else if (el.type === 'checkbox') fields[key] = String(!!el.checked);
+            else if (el.type === 'radio') { if (el.checked) fields[key] = String(el.value); }
+            else fields[key] = String(el.value);
+          }
+          saved.fields = fields;
+        }
+        var restored = {};
+        function restoreFields() {
+          if (!saved.fields) return;
+          var counters = {}, nodes = document.querySelectorAll('input, textarea, select, [contenteditable="true"], [contenteditable=""]');
+          for (var i = 0; i < nodes.length; i++) {
+            var el = nodes[i]; if (!isTrackable(el)) continue;
+            var key = getFieldKey(el, counters);
+            if (restored[key] || !Object.prototype.hasOwnProperty.call(saved.fields, key)) continue;
+            restored[key] = true; var val = saved.fields[key];
+            if (el.isContentEditable) { if (el.innerHTML !== val) el.innerHTML = val; }
+            else if (el.type === 'checkbox') el.checked = (val === 'true' || val === true);
+            else if (el.type === 'radio') el.checked = (el.value === val);
+            else el.value = val;
+          }
+        }
+        var timer = null, lastSnap = '';
+        function pushSave(force) {
+          collectFields();
+          var snap = JSON.stringify({ fields: saved.fields, custom: saved.custom, updatedAt: Date.now() });
+          if (!force && snap === lastSnap) return;
+          lastSnap = snap;
+          if (window.NativeMenuBridge) NativeMenuBridge.autosave(snap);
+        }
+        function scheduleSave() { clearTimeout(timer); timer = setTimeout(function(){ pushSave(false); }, 300); }
+        window.__neuFlushAutosave = function() { clearTimeout(timer); pushSave(true); };
+        window.__neuApplyTheme = function(tokens) {
+          window.MENU_THEME = tokens;
+          var st = document.documentElement.style;
+          Object.keys(tokens).forEach(function(k){ st.setProperty(k, tokens[k]); });
+          if (typeof window.onMenuThemeChange === 'function') window.onMenuThemeChange(tokens);
+        };
+        window.__neuSyncShared = function(s) {
+          shared = s || {};
+          if (typeof window.onSharedStateChange === 'function') window.onSharedStateChange(shared);
+        };
+
+        document.addEventListener('DOMContentLoaded', function() {
+          restoreFields(); setTimeout(restoreFields, 80);
+          var obs = new MutationObserver(function(muts) {
+            for (var i = 0; i < muts.length; i++) { if (muts[i].target && muts[i].target.isContentEditable) { scheduleSave(); break; } }
+          });
+          if (document.body) obs.observe(document.body, { subtree: true, characterData: true, childList: true });
+        });
+        window.addEventListener('load', restoreFields);
+        document.addEventListener('input', scheduleSave, true);
+        document.addEventListener('change', scheduleSave, true);
+        window.addEventListener('pagehide', window.__neuFlushAutosave);
+      })();
+      </script>
+    """.trimIndent()
+
+    val code = item.code
+    return if (Regex("<\\s*!doctype|<\\s*html[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(code)) {
+        val headRegex = Regex("<\\s*head([^>]*)>", RegexOption.IGNORE_CASE)
+        if (headRegex.containsMatchIn(code)) {
+            code.replaceFirst(headRegex, "<head$1>\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n$bridgeStyle\n$bridgeScript")
+        } else {
+            "$bridgeStyle\n$bridgeScript\n$code"
+        }
+    } else {
+        "<!DOCTYPE html><html lang=\"ru\"><head><meta charset=\"UTF-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">$bridgeStyle$bridgeScript</head><body>$code</body></html>"
+    }
+}
+
+@Composable
+private fun WorkspacePillBtn(
+    text: String,
+    tokens: NeuThemeTokens,
+    tint: androidx.compose.ui.graphics.Color = tokens.text,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .neuRaised(tokens, cornerRadius = 10.dp, depthScale = 0.6f)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = tint,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = tokens.fontFamily,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun WorkspaceIconBtn(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    tokens: NeuThemeTokens,
+    tint: androidx.compose.ui.graphics.Color = tokens.text,
+    active: Boolean = false,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .neuRaised(
+                tokens,
+                cornerRadius = 10.dp,
+                depthScale = 0.6f,
+                customBorder = if (active) tokens.accent else null
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = if (active) tokens.accent else tint,
+            modifier = Modifier.size(16.dp)
+        )
+    }
+}

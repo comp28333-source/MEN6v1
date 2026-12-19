@@ -1,0 +1,249 @@
+package com.blik.mmenu.model
+
+import androidx.compose.ui.graphics.Color
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class MenuSettings(
+    val theme: String = "dark",
+    val neonPreset: String = "none",
+    val neonHue: Int = 205,
+    val neonStrength: Int = 100,
+    val wallpaper: String = "none",
+    val wallpaperImage: String = "",
+    val wallpaperDim: Int = 0,
+    val glassOpacity: Int = 100,
+    val showStatusBar: Boolean = true,
+    val showDock: Boolean = true,
+    val pinnedIds: List<String> = emptyList(),
+    val lockMode: String = "password",
+    val autoLockMode: String = "0",
+    val biometricEnabled: Boolean = false,
+    val flagSecure: Boolean = false,
+    val systemLauncherEnabled: Boolean = false,
+    val menuStyle: String = "free",
+    val categoryStyle: String = "free",
+    val snapToGrid: Boolean = true,
+    val iconSize: Int = 64,
+    val iconCols: String = "auto",
+    val iconGapX: Int = 10,
+    val iconGapY: Int = 16,
+    val showIconsInList: Boolean = true,
+    val menuTitle: String = "МЕНЮ",
+    val accent: String = "#007aff",
+    val radius: Int = 14,
+    val shadowDepth: Int = 5,
+    val shadowIntensity: Int = 100,
+    val fontFamily: String = "system",
+    val fontSize: Int = 16,
+    val letterSpacing: Float = 0.5f,
+    val menuWidth: Int = 400,
+    val itemPadY: Int = 14,
+    val textShadow: Boolean = false,
+    val uppercase: Boolean = true,
+    val backdropBlur: Boolean = true
+)
+
+@Serializable
+data class CategorySettings(
+    val style: String = "inherit",
+    val iconCols: String = "inherit",
+    val showIconsInList: String = "inherit",
+    val iconSize: Int? = null,
+    val iconGapX: Int? = null,
+    val iconGapY: Int? = null,
+    val menuWidth: Int? = null,
+    val theme: String = "inherit",
+    val accent: String = ""
+)
+
+@Serializable
+data class MenuItem(
+    val id: String,
+    val type: String = "block", // "category" | "block" | "app"
+    val parentId: String? = null,
+    val title: String = "",
+    val icon: String = "",
+    val code: String = "",
+    val packageName: String = "",
+    val visible: Boolean = true,
+    val adaptTheme: Boolean = true,
+    val fullscreen: Boolean = false,
+    val locked: Boolean = false,
+    val badge: String = "",
+    val statusText: String = "",
+    val posX: Float = -1f,
+    val posY: Float = -1f,
+    val sortOrder: Int = 0,
+    val lastOpenedAt: Long = 0L,
+    val openCount: Int = 0,
+    val catSettings: CategorySettings? = null
+)
+
+@Serializable
+data class BlockDataPayload(
+    val fields: Map<String, String> = emptyMap(),
+    val custom: Map<String, String> = emptyMap(),
+    val updatedAt: Long = 0L
+)
+
+@Serializable
+data class BackupPayload(
+    val settings: MenuSettings? = null,
+    val items: List<MenuItem> = emptyList(),
+    val blockData: Map<String, BlockDataPayload> = emptyMap(),
+    val sharedData: Map<String, String> = emptyMap(),
+    val passwordHash: String = ""
+)
+
+@Serializable
+data class SingleBlockExport(
+    val menuBlockExport: Boolean = true,
+    val version: Int = 1,
+    val item: MenuItem,
+    val blockData: BlockDataPayload? = null
+)
+
+data class EffectiveSettings(
+    val base: MenuSettings,
+    val theme: String,
+    val accent: String,
+    val activeStyle: String,
+    val iconSize: Int,
+    val iconCols: String,
+    val iconGapX: Int,
+    val iconGapY: Int,
+    val showIconsInList: Boolean
+)
+
+data class ThemePalette(
+    val key: String,
+    val name: String,
+    val isDark: Boolean,
+    val bgHex: String,
+    val surfaceHex: String,
+    val surfaceAltHex: String,
+    val inputBgHex: String,
+    val textHex: String,
+    val textMutedHex: String,
+    val borderColor: Color,
+    val lightShadowColor: Color,
+    val lightAlpha: Float,
+    val darkShadowColor: Color,
+    val darkAlpha: Float,
+    val defaultAccent: String
+)
+
+data class NeonPreset(
+    val key: String,
+    val name: String,
+    val hue: Int,
+    val rgb: Triple<Int, Int, Int>?
+)
+
+data class WallpaperPreset(
+    val key: String,
+    val name: String,
+    val colors: List<Color>,
+    val isGrid: Boolean = false
+)
+
+data class InstalledAppInfo(
+    val packageName: String,
+    val label: String
+)
+
+data class OpenWindowState(
+    val itemId: String,
+    val title: String,
+    val isFullscreen: Boolean,
+    val errors: List<String> = emptyList()
+)
+
+object AppPresets {
+    val THEMES: Map<String, ThemePalette> = linkedMapOf(
+        "dark" to ThemePalette("dark", "Тёмная", true, "#181C23", "#202630", "#262D39", "#191E26", "#EEF2F7", "#8D99AB", Color(0x0DFFFFFF), Color.White, 0.06f, Color.Black, 0.60f, "#007aff"),
+        "light" to ThemePalette("light", "Светлая", false, "#E5EBF2", "#E8EDF4", "#DFE6EF", "#DDE4ED", "#283344", "#68778C", Color(0xA6FFFFFF), Color.White, 0.90f, Color(0xFFA6B3C6), 0.72f, "#007aff"),
+        "ocean" to ThemePalette("ocean", "Океан", true, "#101D2B", "#162739", "#1C3147", "#101E2C", "#E3F1FF", "#7EA2C4", Color(0x1478C3FF), Color(0xFF6EB9FF), 0.08f, Color(0xFF040A12), 0.68f, "#00b4d8"),
+        "emerald" to ThemePalette("emerald", "Изумруд", true, "#101E1A", "#162822", "#1C332C", "#101F1A", "#E3F7EE", "#81AB9A", Color(0x146EF0B9), Color(0xFF6EEBB4), 0.07f, Color(0xFF030C09), 0.68f, "#10b981"),
+        "amethyst" to ThemePalette("amethyst", "Аметист", true, "#191424", "#221B30", "#2A223B", "#181322", "#F1EBFF", "#9E8EC2", Color(0x14C8A5FF), Color(0xFFC39BFF), 0.08f, Color(0xFF080510), 0.68f, "#a855f7"),
+        "sand" to ThemePalette("sand", "Песок", false, "#EBE4DA", "#EFE9E0", "#E4DCD0", "#E2D9CD", "#3C3328", "#7C6F5E", Color(0xA6FFFCF5), Color(0xFFFFFCF6), 0.92f, Color(0xFFB9AD9C), 0.70f, "#d97706"),
+        "cyber" to ThemePalette("cyber", "Графит", true, "#101114", "#17181D", "#1E2027", "#111216", "#F4F4F8", "#858899", Color(0x0FFFFFFF), Color.White, 0.05f, Color.Black, 0.78f, "#f43f5e")
+    )
+
+    val NEON_PRESETS = listOf(
+        NeonPreset("none", "Выкл", 205, null),
+        NeonPreset("blue", "Синий", 202, Triple(0, 175, 255)),
+        NeonPreset("yellow", "Жёлтый", 50, Triple(255, 212, 0)),
+        NeonPreset("red", "Красный", 350, Triple(255, 36, 72)),
+        NeonPreset("green", "Зелёный", 145, Triple(0, 235, 115)),
+        NeonPreset("custom", "Свой", 280, null)
+    )
+
+    val WALLPAPERS = listOf(
+        WallpaperPreset("none", "Нет", emptyList()),
+        WallpaperPreset("cosmos", "Космос", listOf(Color(0xFF3B1D6E), Color(0xFF14182B), Color(0xFF0A0D16))),
+        WallpaperPreset("ocean", "Глубина", listOf(Color(0xFF0B2447), Color(0xFF19376D), Color(0xFF091526))),
+        WallpaperPreset("aurora", "Аврора", listOf(Color(0xFF0F766E), Color(0xFF132A3E), Color(0xFF0C121B))),
+        WallpaperPreset("sunset", "Закат", listOf(Color(0xFF4C1D3D), Color(0xFF7C2D12), Color(0xFF18141F))),
+        WallpaperPreset("grid", "Сетка", listOf(Color(0xFF0EA5E9), Color(0xFF111827)), isGrid = true)
+    )
+
+    val SVG_CATALOG: List<Pair<String, String>> = listOf(
+        "grid" to """<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>""",
+        "folder" to """<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/>""",
+        "note" to """<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>""",
+        "check" to """<path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/>""",
+        "calc" to """<rect x="4" y="2" width="16" height="20" rx="2"/><line x1="8" y1="6" x2="16" y2="6"/><line x1="8" y1="11" x2="8.01" y2="11"/><line x1="12" y1="11" x2="12.01" y2="11"/><line x1="16" y1="11" x2="16.01" y2="11"/><line x1="8" y1="15" x2="8.01" y2="15"/><line x1="12" y1="15" x2="12.01" y2="15"/><line x1="16" y1="15" x2="16.01" y2="15"/><line x1="8" y1="19" x2="12" y2="19"/>""",
+        "clock" to """<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>""",
+        "calendar" to """<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>""",
+        "shield" to """<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>""",
+        "lock" to """<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>""",
+        "key" to """<circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>""",
+        "wrench" to """<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>""",
+        "sliders" to """<line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/>""",
+        "chart" to """<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>""",
+        "wallet" to """<path d="M21 12V7H5a2 2 0 0 1 0-4h14v4"/><path d="M3 5v14a2 2 0 0 0 2 2h16v-5"/><path d="M18 12a2 2 0 0 0 0 4h4v-4Z"/>""",
+        "map" to """<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/>""",
+        "phone" to """<path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.13.96.36 1.9.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.34 1.85.57 2.81.7A2 2 0 0 1 22 16.92z"/>""",
+        "msg" to """<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>""",
+        "user" to """<path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/>""",
+        "star" to """<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>""",
+        "heart" to """<path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>""",
+        "bolt" to """<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>""",
+        "music" to """<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>""",
+        "camera" to """<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>""",
+        "book" to """<path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>""",
+        "code" to """<polyline points="16 18 22 12 16 6"/><polyline points="8 6 2 12 8 18"/>""",
+        "terminal" to """<polyline points="4 17 10 11 4 5"/><line x1="12" y1="19" x2="20" y2="19"/>""",
+        "globe" to """<circle cx="12" cy="12" r="10"/><line x1="2" y1="12" x2="22" y2="12"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>""",
+        "bell" to """<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>""",
+        "home" to """<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>""",
+        "briefcase" to """<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>""",
+        "car" to """<path d="M14 16H9m10 0h3v-3.15a1 1 0 0 0-.84-.99L16 11l-2.7-3.6a1 1 0 0 0-.8-.4H5.24a2 2 0 0 0-1.8 1.1l-.8 1.63A6 6 0 0 0 2 12.42V16h2"/><circle cx="6.5" cy="16.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>""",
+        "med" to """<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>"""
+    )
+
+    fun makeSvgString(paths: String, colorHex: String): String =
+        """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="$colorHex" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">$paths</svg>"""
+
+    const val BLOCK_TEMPLATE = """<div class="card" style="display:flex; flex-direction:column; gap:12px;">
+  <h2 style="margin:0;">Мой блок</h2>
+  <textarea id="note" rows="5" placeholder="Текст сохраняется автоматически..."></textarea>
+  <div style="display:flex; gap:8px; flex-wrap:wrap;">
+    <button onclick="setBadgeCount(1)">+ Бейдж</button>
+    <button onclick="setBadgeCount(0)">Сбросить</button>
+    <button onclick="BlockState.notify('mMenu6', 'Напоминание из блока!')">🔔 Уведомление</button>
+  </div>
+</div>
+<script>
+  var count = Number(BlockState.get('cnt', 0));
+  function setBadgeCount(delta) {
+    count = delta === 0 ? 0 : count + delta;
+    BlockState.set('cnt', count);
+    BlockState.setBadge(count > 0 ? String(count) : '');
+    BlockState.setStatus(count > 0 ? 'Задач: ' + count : '');
+    if (BlockState.vibrate) BlockState.vibrate(25);
+  }
+</script>"""
+}

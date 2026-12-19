@@ -1,0 +1,559 @@
+package com.blik.mmenu.viewmodel
+
+import android.app.Application
+import android.webkit.WebView
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.blik.mmenu.data.DatabaseHelper
+import com.blik.mmenu.model.AppPresets
+import com.blik.mmenu.model.EffectiveSettings
+import com.blik.mmenu.model.InstalledAppInfo
+import com.blik.mmenu.model.MenuItem
+import com.blik.mmenu.model.MenuSettings
+import com.blik.mmenu.model.OpenWindowState
+import com.blik.mmenu.ui.theme.NeuThemeTokens
+import com.blik.mmenu.ui.theme.resolveThemeTokens
+import com.blik.mmenu.util.AppLauncherUtils
+import com.blik.mmenu.util.ImageAndFileUtils
+import com.blik.mmenu.util.SecurityUtils
+import com.blik.mmenu.util.SystemBarsUtils
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class MenuViewModel(application: Application) : AndroidViewModel(application) {
+    val db = DatabaseHelper(application)
+
+    internal val _settings = MutableStateFlow(MenuSettings())
+    val settings: StateFlow<MenuSettings> = _settings.asStateFlow()
+
+    internal val _items = MutableStateFlow<List<MenuItem>>(emptyList())
+    val items: StateFlow<List<MenuItem>> = _items.asStateFlow()
+
+    internal val _navStack = MutableStateFlow<List<String>>(emptyList())
+    val navStack: StateFlow<List<String>> = _navStack.asStateFlow()
+
+    internal val _passwordHash = MutableStateFlow("")
+    val passwordHash: StateFlow<String> = _passwordHash.asStateFlow()
+
+    internal val _sharedData = MutableStateFlow<Map<String, String>>(emptyMap())
+    val sharedData: StateFlow<Map<String, String>> = _sharedData.asStateFlow()
+
+    internal val _unlockedVaultIds = MutableStateFlow<Set<String>>(emptySet())
+    val unlockedVaultIds: StateFlow<Set<String>> = _unlockedVaultIds.asStateFlow()
+
+    internal val _isLockedScreen = MutableStateFlow(false)
+    val isLockedScreen: StateFlow<Boolean> = _isLockedScreen.asStateFlow()
+
+    internal val _vaultPromptItem = MutableStateFlow<MenuItem?>(null)
+    val vaultPromptItem: StateFlow<MenuItem?> = _vaultPromptItem.asStateFlow()
+    internal var pendingVaultCallback: (() -> Unit)? = null
+
+    internal val _openWindows = MutableStateFlow<List<OpenWindowState>>(emptyList())
+    val openWindows: StateFlow<List<OpenWindowState>> = _openWindows.asStateFlow()
+
+    internal val _activeWindowId = MutableStateFlow<String?>(null)
+    val activeWindowId: StateFlow<String?> = _activeWindowId.asStateFlow()
+
+    internal val _isWorkspaceOpen = MutableStateFlow(false)
+    val isWorkspaceOpen: StateFlow<Boolean> = _isWorkspaceOpen.asStateFlow()
+
+    internal val _splitMode = MutableStateFlow(false)
+    val splitMode: StateFlow<Boolean> = _splitMode.asStateFlow()
+
+    internal val _splitSecondId = MutableStateFlow<String?>(null)
+    val splitSecondId: StateFlow<String?> = _splitSecondId.asStateFlow()
+
+    internal val _storageSizeLabel = MutableStateFlow("1 КБ")
+    val storageSizeLabel: StateFlow<String> = _storageSizeLabel.asStateFlow()
+
+    internal val _toastMessage = MutableStateFlow<String?>(null)
+    val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+    internal val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
+
+    internal val _appsLoading = MutableStateFlow(false)
+    val appsLoading: StateFlow<Boolean> = _appsLoading.asStateFlow()
+
+    // Dialog & overlay states
+    val showSettingsModal = MutableStateFlow(false)
+    val settingsTab = MutableStateFlow(0)
+    val manageParentId = MutableStateFlow<String?>(null)
+
+    val showCategoryEditor = MutableStateFlow(false)
+    val editingCategoryId = MutableStateFlow<String?>(null)
+    val categoryEditorParentId = MutableStateFlow<String?>(null)
+
+    val showBlockEditor = MutableStateFlow(false)
+    val editingBlockId = MutableStateFlow<String?>(null)
+    val blockEditorParentId = MutableStateFlow<String?>(null)
+    val prefillBlockCode = MutableStateFlow<String?>(null)
+
+    val showAppPicker = MutableStateFlow(false)
+    val appPickerParentId = MutableStateFlow<String?>(null)
+
+    val showSearchModal = MutableStateFlow(false)
+    val showTaskSwitcher = MutableStateFlow(false)
+    val showPasswordModal = MutableStateFlow(false)
+    val showErrorConsole = MutableStateFlow(false)
+    val actionSheetItemId = MutableStateFlow<String?>(null)
+    val moveTargetItemId = MutableStateFlow<String?>(null)
+    val exportModalData = MutableStateFlow<Pair<String, String>?>(null)
+    val showImportModal = MutableStateFlow(false)
+
+    // Live WebView pool (kept alive across background switches and Split View)
+    val webViewPool = mutableMapOf<String, WebView>()
+    val webViewBridgeCallbacks = mutableMapOf<String, () -> Unit>()
+
+    private var toastJob: Job? = null
+    private var autoLockJob: Job? = null
+    private var settingsSaveJob: Job? = null
+
+    val effectiveSettings: StateFlow<EffectiveSettings> =
+        combine(_settings, _items, _navStack) { base, allItems, stack ->
+            val cat = stack.lastOrNull()?.let { id ->
+                allItems.find { it.id == id && it.type == "category" }
+            }
+            computeEffective(base, cat)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, computeEffective(MenuSettings(), null))
+
+    val tokens: StateFlow<NeuThemeTokens> =
+        combine(effectiveSettings, _settings) { eff, _ ->
+            resolveThemeTokens(eff)
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, resolveThemeTokens(computeEffective(MenuSettings(), null)))
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            val loadedSettings = db.loadSettings()
+            val loadedItems = normalizeItems(db.loadAllItems())
+            val loadedPwd = db.loadPasswordHash()
+            val loadedShared = db.loadSharedData()
+
+            _settings.value = loadedSettings
+            _items.value = loadedItems
+            _passwordHash.value = loadedPwd
+            _sharedData.value = loadedShared
+            if (loadedPwd.isNotBlank()) {
+                _isLockedScreen.value = true
+            }
+            refreshStorageStats()
+        }
+    }
+
+    fun computeEffective(base: MenuSettings, cat: MenuItem?): EffectiveSettings {
+        if (cat == null) {
+            return EffectiveSettings(
+                base = base,
+                theme = if (AppPresets.THEMES.containsKey(base.theme)) base.theme else "dark",
+                accent = base.accent,
+                activeStyle = base.menuStyle.ifBlank { "free" },
+                iconSize = base.iconSize,
+                iconCols = base.iconCols,
+                iconGapX = base.iconGapX,
+                iconGapY = base.iconGapY,
+                showIconsInList = base.showIconsInList
+            )
+        }
+        val cs = cat.catSettings
+        val resolvedTheme = if (cs != null && cs.theme != "inherit" && AppPresets.THEMES.containsKey(cs.theme)) cs.theme else base.theme
+        val resolvedAccent = if (cs != null && cs.accent.matches(Regex("^#[0-9a-fA-F]{6}$"))) cs.accent else base.accent
+        val resolvedStyle = if (cs != null && cs.style != "inherit") cs.style else base.categoryStyle.ifBlank { "free" }
+        val resolvedCols = if (cs != null && cs.iconCols != "inherit") cs.iconCols else base.iconCols
+        val resolvedShowIcons = when (cs?.showIconsInList) {
+            "yes" -> true
+            "no" -> false
+            else -> base.showIconsInList
+        }
+        return EffectiveSettings(
+            base = base,
+            theme = resolvedTheme,
+            accent = resolvedAccent,
+            activeStyle = resolvedStyle,
+            iconSize = cs?.iconSize ?: base.iconSize,
+            iconCols = resolvedCols,
+            iconGapX = cs?.iconGapX ?: base.iconGapX,
+            iconGapY = cs?.iconGapY ?: base.iconGapY,
+            showIconsInList = resolvedShowIcons
+        )
+    }
+
+    fun getActiveCategory(): MenuItem? {
+        val stack = _navStack.value
+        val all = _items.value
+        val topId = stack.lastOrNull() ?: return null
+        return all.find { it.id == topId && it.type == "category" }
+    }
+
+    fun getEffectiveForItem(item: MenuItem): EffectiveSettings {
+        val parentCat = item.parentId?.let { pid -> _items.value.find { it.id == pid && it.type == "category" } }
+            ?: getActiveCategory()
+        return computeEffective(_settings.value, parentCat)
+    }
+
+    fun normalizeItems(raw: List<MenuItem>): List<MenuItem> {
+        val catIds = raw.filter { it.type == "category" }.map { it.id }.toSet()
+        return raw.map { it ->
+            val validParent = if (it.parentId != null && it.parentId != it.id && catIds.contains(it.parentId)) it.parentId else null
+            it.copy(parentId = validParent)
+        }
+    }
+
+    fun showToast(msg: String) {
+        _toastMessage.value = msg
+        toastJob?.cancel()
+        toastJob = viewModelScope.launch {
+            delay(2400)
+            _toastMessage.value = null
+        }
+    }
+
+    fun updateSettings(persistNow: Boolean = false, transform: (MenuSettings) -> MenuSettings) {
+        val updated = transform(_settings.value)
+        _settings.value = updated
+        if (updated.systemLauncherEnabled != settings.value.systemLauncherEnabled) {
+            // handled explicitly in toggleSystemLauncher
+        }
+        settingsSaveJob?.cancel()
+        settingsSaveJob = viewModelScope.launch(Dispatchers.IO) {
+            if (!persistNow) delay(250)
+            db.saveSettings(updated)
+            refreshStorageStats()
+        }
+    }
+
+    fun toggleSystemLauncher(enabled: Boolean) {
+        SystemBarsUtils.setSystemLauncherEnabled(getApplication(), enabled, openChooser = enabled)
+        updateSettings(persistNow = true) { it.copy(systemLauncherEnabled = enabled) }
+        showToast(if (enabled) "Режим системного лаунчера включён" else "Режим лаунчера отключён")
+    }
+
+    fun refreshStorageStats() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val bytes = db.getDbSizeBytes()
+            _storageSizeLabel.value = ImageAndFileUtils.formatBytes(bytes)
+        }
+    }
+
+    // --- Security & Vault ---
+
+    fun isItemLocked(item: MenuItem): Boolean {
+        return item.locked && _passwordHash.value.isNotBlank() && !_unlockedVaultIds.value.contains(item.id)
+    }
+
+    fun unlockAppWithCode(code: String): Boolean {
+        if (SecurityUtils.verifyPassword(code, _passwordHash.value)) {
+            _isLockedScreen.value = false
+            resetAutoLockTimer()
+            return true
+        }
+        return false
+    }
+
+    fun unlockAppWithBiometric() {
+        _isLockedScreen.value = false
+        resetAutoLockTimer()
+    }
+
+    fun lockAppNow() {
+        if (_passwordHash.value.isBlank()) return
+        _unlockedVaultIds.value = emptySet()
+        _isLockedScreen.value = true
+    }
+
+    fun setPassword(newCode: String, mode: String, autoLock: String, biometric: Boolean, flagSecure: Boolean) {
+        val hash = if (newCode.isNotBlank()) SecurityUtils.hashPassword(newCode) else _passwordHash.value
+        _passwordHash.value = hash
+        updateSettings(persistNow = true) {
+            it.copy(lockMode = mode, autoLockMode = autoLock, biometricEnabled = biometric, flagSecure = flagSecure)
+        }
+        viewModelScope.launch(Dispatchers.IO) { db.savePasswordHash(hash) }
+        resetAutoLockTimer()
+    }
+
+    fun removePassword() {
+        _passwordHash.value = ""
+        _unlockedVaultIds.value = emptySet()
+        _isLockedScreen.value = false
+        viewModelScope.launch(Dispatchers.IO) { db.savePasswordHash("") }
+        showToast("Защита удалена")
+    }
+
+    fun requestVaultUnlock(item: MenuItem, onUnlocked: () -> Unit) {
+        if (!isItemLocked(item)) {
+            onUnlocked()
+            return
+        }
+        pendingVaultCallback = {
+            _unlockedVaultIds.value = _unlockedVaultIds.value + item.id
+            onUnlocked()
+        }
+        _vaultPromptItem.value = item
+    }
+
+    fun tryVaultUnlock(code: String): Boolean {
+        val target = _vaultPromptItem.value ?: return false
+        if (SecurityUtils.verifyPassword(code, _passwordHash.value)) {
+            _vaultPromptItem.value = null
+            val cb = pendingVaultCallback
+            pendingVaultCallback = null
+            cb?.invoke()
+            return true
+        }
+        return false
+    }
+
+    fun unlockVaultBiometric() {
+        _vaultPromptItem.value = null
+        val cb = pendingVaultCallback
+        pendingVaultCallback = null
+        cb?.invoke()
+    }
+
+    fun dismissVaultPrompt() {
+        _vaultPromptItem.value = null
+        pendingVaultCallback = null
+    }
+
+    fun resetAutoLockTimer() {
+        autoLockJob?.cancel()
+        if (_passwordHash.value.isBlank() || _isLockedScreen.value) return
+        val mins = _settings.value.autoLockMode.toIntOrNull() ?: 0
+        if (mins > 0) {
+            autoLockJob = viewModelScope.launch {
+                delay(mins * 60_000L)
+                lockAppNow()
+            }
+        }
+    }
+
+    fun onAppBackgrounded() {
+        flushAllOpenBlocks()
+        if (_passwordHash.value.isNotBlank() && _settings.value.autoLockMode == "bg") {
+            lockAppNow()
+        }
+    }
+
+    // --- Navigation & Launch ---
+
+    fun getCategoryPath(catId: String?): List<MenuItem> {
+        if (catId == null) return emptyList()
+        val all = _items.value
+        val path = mutableListOf<MenuItem>()
+        val visited = mutableSetOf<String>()
+        var cur: String? = catId
+        while (cur != null && visited.add(cur)) {
+            val cat = all.find { it.id == cur && it.type == "category" } ?: break
+            path.add(0, cat)
+            cur = cat.parentId
+        }
+        return path
+    }
+
+    fun enterCategory(catId: String) {
+        val cat = _items.value.find { it.id == catId && it.type == "category" } ?: return
+        requestVaultUnlock(cat) {
+            _navStack.value = _navStack.value + catId
+        }
+    }
+
+    fun openCategoryFromAnywhere(catId: String) {
+        val path = getCategoryPath(catId)
+        if (path.isEmpty()) return
+        val locked = path.firstOrNull { isItemLocked(it) }
+        if (locked != null) {
+            requestVaultUnlock(locked) { openCategoryFromAnywhere(catId) }
+            return
+        }
+        _navStack.value = path.map { it.id }
+    }
+
+    fun exitCategory() {
+        val cur = _navStack.value
+        if (cur.isNotEmpty()) {
+            _navStack.value = cur.dropLast(1)
+        }
+    }
+
+    fun openItem(itemId: String) {
+        val item = _items.value.find { it.id == itemId } ?: return
+        when (item.type) {
+            "category" -> enterCategory(item.id)
+            "app" -> {
+                requestVaultUnlock(item) {
+                    recordItemOpen(item.id)
+                    val ok = AppLauncherUtils.launchAndroidApp(getApplication(), item.packageName)
+                    if (!ok) showToast("Приложение не найдено: ${item.title}")
+                }
+            }
+            else -> launchBlock(item.id)
+        }
+    }
+
+    private fun recordItemOpen(itemId: String) {
+        val updated = _items.value.map {
+            if (it.id == itemId) it.copy(lastOpenedAt = System.currentTimeMillis(), openCount = it.openCount + 1)
+            else it
+        }
+        _items.value = updated
+        val target = updated.find { it.id == itemId } ?: return
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItem(target) }
+    }
+
+    // --- Windows & Split View ---
+
+    fun launchBlock(itemId: String) {
+        val item = _items.value.find { it.id == itemId && it.type == "block" } ?: return
+        requestVaultUnlock(item) {
+            recordItemOpen(item.id)
+            val currentWins = _openWindows.value.toMutableList()
+            val existing = currentWins.find { it.itemId == item.id }
+            if (existing == null) {
+                if (currentWins.size >= MAX_OPEN_WINDOWS) {
+                    closeBlockWindow(currentWins.first().itemId, silent = true)
+                }
+                _openWindows.value = _openWindows.value + OpenWindowState(
+                    itemId = item.id,
+                    title = item.title.ifBlank { "БЛОК" },
+                    isFullscreen = item.fullscreen
+                )
+            }
+            activateWindow(item.id)
+        }
+    }
+
+    fun activateWindow(itemId: String) {
+        val prev = _activeWindowId.value
+        if (_splitMode.value && prev != null && prev != itemId) {
+            _splitSecondId.value = prev
+        }
+        _activeWindowId.value = itemId
+        _isWorkspaceOpen.value = true
+    }
+
+    fun minimizeWorkspace() {
+        flushAllOpenBlocks()
+        _isWorkspaceOpen.value = false
+    }
+
+    fun toggleSplitView(fromSwitcher: Boolean = false) {
+        val wins = _openWindows.value
+        if (wins.size < 2) {
+            showToast("Откройте хотя бы 2 блока для разделения экрана")
+            return
+        }
+        if (fromSwitcher && !_isWorkspaceOpen.value) {
+            _splitMode.value = true
+            _activeWindowId.value = wins.last().itemId
+            _splitSecondId.value = wins[wins.size - 2].itemId
+            _isWorkspaceOpen.value = true
+            showToast("Открыто 2 окна рядом")
+            return
+        }
+        val next = !_splitMode.value
+        _splitMode.value = next
+        if (next) {
+            val active = _activeWindowId.value
+            val other = wins.firstOrNull { it.itemId != active }?.itemId
+            _splitSecondId.value = other
+        }
+        showToast(if (next) "Разделение экрана включено" else "Обычный режим окна")
+    }
+
+    fun reloadBlockWindow(itemId: String) {
+        flushBlockWindow(itemId)
+        _openWindows.value = _openWindows.value.map {
+            if (it.itemId == itemId) it.copy(errors = emptyList()) else it
+        }
+        webViewPool.remove(itemId)?.destroy()
+    }
+
+    fun closeBlockWindow(itemId: String, silent: Boolean = false) {
+        flushBlockWindow(itemId)
+        webViewPool.remove(itemId)?.let { wv ->
+            wv.stopLoading()
+            wv.destroy()
+        }
+        webViewBridgeCallbacks.remove(itemId)
+        val remaining = _openWindows.value.filterNot { it.itemId == itemId }
+        _openWindows.value = remaining
+        if (_splitSecondId.value == itemId) {
+            _splitSecondId.value = remaining.firstOrNull { it.itemId != _activeWindowId.value }?.itemId
+        }
+        if (remaining.size < 2) {
+            _splitMode.value = false
+            _splitSecondId.value = null
+        }
+        if (_activeWindowId.value == itemId) {
+            if (remaining.isNotEmpty() && !silent) {
+                _activeWindowId.value = remaining.last().itemId
+            } else {
+                _activeWindowId.value = null
+                _isWorkspaceOpen.value = false
+            }
+        }
+    }
+
+    fun closeAllBlockWindows() {
+        _openWindows.value.map { it.itemId }.forEach { closeBlockWindow(it, silent = true) }
+        _splitMode.value = false
+        _splitSecondId.value = null
+        _isWorkspaceOpen.value = false
+    }
+
+    fun flushBlockWindow(itemId: String) {
+        webViewPool[itemId]?.evaluateJavascript(
+            "if(window.__neuFlushAutosave) window.__neuFlushAutosave();",
+            null
+        )
+    }
+
+    fun flushAllOpenBlocks() {
+        webViewPool.keys.toList().forEach { flushBlockWindow(it) }
+    }
+
+    fun appendBlockError(itemId: String, msg: String) {
+        _openWindows.value = _openWindows.value.map { w ->
+            if (w.itemId == itemId) {
+                val nextErrs = (w.errors + msg).takeLast(30)
+                w.copy(errors = nextErrs)
+            } else w
+        }
+    }
+
+    fun clearBlockErrors(itemId: String) {
+        _openWindows.value = _openWindows.value.map { w ->
+            if (w.itemId == itemId) w.copy(errors = emptyList()) else w
+        }
+    }
+
+    fun loadInstalledAppsAsync() {
+        if (_appsLoading.value) return
+        _appsLoading.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val apps = AppLauncherUtils.loadInstalledApps(getApplication())
+            withContext(Dispatchers.Main) {
+                _installedApps.value = apps
+                _appsLoading.value = false
+            }
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        webViewPool.values.forEach { it.destroy() }
+        webViewPool.clear()
+    }
+
+    companion object {
+        const val MAX_OPEN_WINDOWS = 5
+    }
+}
