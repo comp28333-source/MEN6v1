@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
@@ -161,12 +162,12 @@ fun WorkspaceOverlay(
                         Row(modifier = Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                             if (activeItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight().border(2.dp, tokens.accent.copy(alpha = 0.65f))) {
-                                    BlockWebViewHost(vm, activeItem, r1, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, activeItem, r1, tokens, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                             if (secondItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                    BlockWebViewHost(vm, secondItem, r2, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, secondItem, r2, tokens, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                         }
@@ -174,18 +175,18 @@ fun WorkspaceOverlay(
                         Column(modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                             if (activeItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth().border(2.dp, tokens.accent.copy(alpha = 0.65f))) {
-                                    BlockWebViewHost(vm, activeItem, r1, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, activeItem, r1, tokens, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                             if (secondItem != null) {
                                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                                    BlockWebViewHost(vm, secondItem, r2, onRequestSaveFile, onRequestWebFileChooser)
+                                    BlockWebViewHost(vm, secondItem, r2, tokens, onRequestSaveFile, onRequestWebFileChooser)
                                 }
                             }
                         }
                     }
                 } else if (activeItem != null) {
-                    BlockWebViewHost(vm, activeItem, r1, onRequestSaveFile, onRequestWebFileChooser)
+                    BlockWebViewHost(vm, activeItem, r1, tokens, onRequestSaveFile, onRequestWebFileChooser)
                 }
             }
         }
@@ -230,6 +231,7 @@ private fun BlockWebViewHost(
     vm: MenuViewModel,
     item: MenuItem,
     reloadVersion: Int,
+    tokens: NeuThemeTokens,
     onRequestSaveFile: (filename: String, content: String) -> Unit,
     onRequestWebFileChooser: (ValueCallback<Array<Uri>>, Array<String>) -> Unit
 ) {
@@ -240,10 +242,18 @@ private fun BlockWebViewHost(
                 val existing = vm.webViewPool[item.id]
                 if (existing != null) {
                     (existing.parent as? ViewGroup)?.removeView(existing)
+                    existing.layoutParams = ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
                     existing
                 } else {
                     val wv = WebView(ctx).apply {
-                        setBackgroundColor(AndroidColor.TRANSPARENT)
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundColor(tokens.bg.toArgb())
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.databaseEnabled = true
@@ -253,7 +263,7 @@ private fun BlockWebViewHost(
                         settings.setSupportMultipleWindows(true)
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = true
+                        settings.loadWithOverviewMode = false
 
                         webChromeClient = object : WebChromeClient() {
                             override fun onShowFileChooser(
@@ -497,10 +507,12 @@ private fun buildBlockHtml(
 ): String {
     val code = item.code
     val hasHtmlTag = Regex("<\\s*!doctype|<\\s*html[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(code)
+    val hasOwnStyle = Regex("<\\s*style[\\s>]", RegexOption.IGNORE_CASE).containsMatchIn(code)
+    val hasViewport = Regex("<\\s*meta[^>]*name=[\"']viewport", RegexOption.IGNORE_CASE).containsMatchIn(code)
     val cssVars = tokens.toCssVariablesMap().entries.joinToString("\n      ") { "${it.key}: ${it.value};" }
     val bodyPad = if (hasHtmlTag) "0" else "14px"
 
-    val adaptCss = if (item.adaptTheme) {
+    val adaptCss = if (item.adaptTheme && !hasOwnStyle) {
         """
         :where(*, *::before, *::after) { box-sizing: border-box; }
         :where(html, body) {
@@ -787,7 +799,8 @@ private fun buildBlockHtml(
       </script>
     """.trimIndent()
 
-    val injection = "\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n$bridgeStyle\n$bridgeScript\n"
+    val vpTag = if (hasViewport) "" else "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n"
+    val injection = "\n$vpTag$bridgeStyle\n$bridgeScript\n"
     return if (hasHtmlTag) {
         val headMatch = Regex("<\\s*head[^>]*>", RegexOption.IGNORE_CASE).find(code)
         if (headMatch != null) {
