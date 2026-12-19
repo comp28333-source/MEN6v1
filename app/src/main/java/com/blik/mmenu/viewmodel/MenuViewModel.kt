@@ -2,6 +2,7 @@ package com.blik.mmenu.viewmodel
 
 import android.app.Application
 import android.webkit.WebView
+import androidx.compose.ui.geometry.Offset
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blik.mmenu.data.DatabaseHelper
@@ -109,6 +110,8 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val moveTargetItemId = MutableStateFlow<String?>(null)
     val exportModalData = MutableStateFlow<Pair<String, String>?>(null)
     val showImportModal = MutableStateFlow(false)
+    val folderOrigin = MutableStateFlow<Offset?>(null)
+    val isFolderClosing = MutableStateFlow(false)
 
     // Live WebView pool (kept alive across background switches and Split View)
     val webViewPool = mutableMapOf<String, WebView>()
@@ -358,11 +361,32 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         return path
     }
 
-    fun enterCategory(catId: String) {
+    fun enterCategory(catId: String, originInRoot: Offset? = null) {
         val cat = _items.value.find { it.id == catId && it.type == "category" } ?: return
         requestVaultUnlock(cat) {
+            if (_navStack.value.isEmpty() && originInRoot != null) {
+                folderOrigin.value = originInRoot
+            }
+            isFolderClosing.value = false
             _navStack.value = _navStack.value + catId
         }
+    }
+
+    fun closeFolderPopup() {
+        if (_navStack.value.isEmpty()) return
+        if (_settings.value.folderAnimMs > 0 && folderOrigin.value != null) {
+            isFolderClosing.value = true
+        } else {
+            _navStack.value = emptyList()
+            folderOrigin.value = null
+            isFolderClosing.value = false
+        }
+    }
+
+    fun finishCloseFolder() {
+        _navStack.value = emptyList()
+        folderOrigin.value = null
+        isFolderClosing.value = false
     }
 
     fun openCategoryFromAnywhere(catId: String) {
@@ -378,15 +402,17 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun exitCategory() {
         val cur = _navStack.value
-        if (cur.isNotEmpty()) {
+        if (cur.size > 1) {
             _navStack.value = cur.dropLast(1)
+        } else if (cur.size == 1) {
+            closeFolderPopup()
         }
     }
 
-    fun openItem(itemId: String) {
+    fun openItem(itemId: String, originInRoot: Offset? = null) {
         val item = _items.value.find { it.id == itemId } ?: return
         when (item.type) {
-            "category" -> enterCategory(item.id)
+            "category" -> enterCategory(item.id, originInRoot)
             "app" -> {
                 requestVaultUnlock(item) {
                     recordItemOpen(item.id)
@@ -479,8 +505,11 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     fun closeBlockWindow(itemId: String, silent: Boolean = false) {
         flushBlockWindow(itemId)
         webViewPool.remove(itemId)?.let { wv ->
-            wv.stopLoading()
-            wv.destroy()
+            wv.postDelayed({
+                (wv.parent as? android.view.ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.destroy()
+            }, 160L)
         }
         webViewBridgeCallbacks.remove(itemId)
         val remaining = _openWindows.value.filterNot { it.itemId == itemId }

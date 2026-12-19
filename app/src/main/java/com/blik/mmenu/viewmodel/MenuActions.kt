@@ -34,35 +34,42 @@ fun MenuViewModel.getDescendantIds(catId: String): Set<String> {
     return result
 }
 
-fun MenuViewModel.findFreeDesktopSlot(parentId: String?, cols: Int = 4): Pair<Float, Float> {
+fun MenuViewModel.findFreeDesktopSlot(parentId: String?): Pair<Float, Float> {
+    val cols = _settings.value.desktopCols.coerceIn(2, 12)
+    val rows = _settings.value.desktopRows.coerceIn(3, 16)
     val siblings = _items.value.filter { it.visible && it.parentId == parentId }
-    val stepX = 1f / cols.coerceIn(2, 8)
-    val stepY = 0.145f
-    for (row in 0 until 12) {
+    val stepX = 1f / cols
+    val stepY = 1f / rows
+    for (row in 0 until rows) {
         for (col in 0 until cols) {
-            val cx = (col * stepX + 0.02f).coerceIn(0f, 0.85f)
-            val cy = (row * stepY + 0.02f).coerceIn(0f, 0.86f)
+            val cx = col * stepX
+            val cy = row * stepY
             val occupied = siblings.any { s ->
-                s.posX >= 0f && s.posY >= 0f && hypot((s.posX - cx).toDouble(), (s.posY - cy).toDouble()) < 0.09
+                s.posX >= 0f && s.posY >= 0f &&
+                    kotlin.math.abs(s.posX - cx) < stepX * 0.55f &&
+                    kotlin.math.abs(s.posY - cy) < stepY * 0.55f
             }
             if (!occupied) return cx to cy
         }
     }
-    return 0.05f to 0.05f
+    return 0f to 0f
 }
 
 fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float, snap: Boolean) {
-    val cols = _settings.value.iconCols.toIntOrNull() ?: 4
+    val cols = _settings.value.desktopCols.coerceIn(2, 12)
+    val rows = _settings.value.desktopRows.coerceIn(3, 16)
+    val stepX = 1f / cols
+    val stepY = 1f / rows
     val finalX: Float
     val finalY: Float
     if (snap) {
-        val stepX = 1f / cols.coerceIn(2, 8)
-        val stepY = 0.145f
-        finalX = (((normX / stepX).roundToInt()) * stepX + 0.015f).coerceIn(0.01f, 0.86f)
-        finalY = (((normY / stepY).roundToInt()) * stepY + 0.015f).coerceIn(0.01f, 0.86f)
+        val c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
+        val r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
+        finalX = c * stepX
+        finalY = r * stepY
     } else {
-        finalX = normX.coerceIn(0f, 0.88f)
-        finalY = normY.coerceIn(0f, 0.88f)
+        finalX = normX.coerceIn(0f, 1f - stepX * 0.7f)
+        finalY = normY.coerceIn(0f, 1f - stepY * 0.7f)
     }
 
     var changedItem: MenuItem? = null

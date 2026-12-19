@@ -1,11 +1,13 @@
 package com.blik.mmenu.ui.screens
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -30,6 +32,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -74,22 +77,15 @@ fun DesktopScreen(
     storageSizeLabel: String
 ) {
     val context = LocalContext.current
-    val activeCat = remember(navStack, allItems) {
-        navStack.lastOrNull()?.let { id -> allItems.find { it.id == id && it.type == "category" } }
-    }
-    val currentParentId = activeCat?.id
-    val visibleItems = remember(allItems, currentParentId) {
-        allItems.filter { it.visible && it.parentId == currentParentId }
+    // Рабочий стол всегда отображает корень (папки открываются всплывающим окном поверх!)
+    val rootItems = remember(allItems) {
+        allItems.filter { it.visible && it.parentId == null }
     }
 
     var isEditingTitle by remember { mutableStateOf(false) }
     var inlineTitleDraft by remember { mutableStateOf("") }
     var showQuickAddBar by remember { mutableStateOf(false) }
-
-    // Drag & Drop state for Free Desktop
     var draggingItemId by remember { mutableStateOf<String?>(null) }
-    var hoveredBackBtn by remember { mutableStateOf(false) }
-    var backBtnRootBounds by remember { mutableStateOf<Rect?>(null) }
 
     val pinnedItems = remember(settings.pinnedIds, allItems) {
         settings.pinnedIds.mapNotNull { pid -> allItems.find { it.id == pid && it.visible } }
@@ -102,10 +98,9 @@ fun DesktopScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // 1. Custom OS Status Bar
         if (settings.showStatusBar) {
             OsStatusBar(
                 tokens = tokens,
@@ -116,7 +111,7 @@ fun DesktopScreen(
             )
         }
 
-        // 2. Top Header: Title on Left + Search/Key/Theme/Settings in Top-Right Corner
+        // Верхняя панель: заголовок слева + Поиск/Ключ/Темы/Настройки в правом верхнем углу
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -124,36 +119,11 @@ fun DesktopScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            // Left: Back Button (if inside folder) + Title
             Row(
                 modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                if (activeCat != null) {
-                    Box(
-                        modifier = Modifier
-                            .size(36.dp)
-                            .onGloballyPositioned { backBtnRootBounds = it.boundsInRoot() }
-                            .neuRaised(
-                                tokens,
-                                cornerRadius = 18.dp,
-                                depthScale = 0.75f,
-                                customBorder = if (hoveredBackBtn) tokens.accent else null
-                            )
-                            .scale(if (hoveredBackBtn) 1.15f else 1f)
-                            .clickable { vm.exitCategory() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ArrowBack,
-                            contentDescription = "Назад",
-                            tint = if (hoveredBackBtn) tokens.accent else tokens.text,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
                 if (isEditingTitle) {
                     BasicTextField(
                         value = inlineTitleDraft,
@@ -169,7 +139,7 @@ fun DesktopScreen(
                         cursorBrush = SolidColor(tokens.accent),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = {
-                            vm.renameActiveTitle(inlineTitleDraft)
+                            vm.updateSettings(true) { it.copy(menuTitle = inlineTitleDraft.trim().ifBlank { "МЕНЮ" }) }
                             isEditingTitle = false
                         }),
                         modifier = Modifier
@@ -184,11 +154,11 @@ fun DesktopScreen(
                         tint = tokens.success,
                         size = 32.dp
                     ) {
-                        vm.renameActiveTitle(inlineTitleDraft)
+                        vm.updateSettings(true) { it.copy(menuTitle = inlineTitleDraft.trim().ifBlank { "МЕНЮ" }) }
                         isEditingTitle = false
                     }
                 } else {
-                    val rawTitle = activeCat?.title?.ifBlank { "КАТЕГОРИЯ" } ?: settings.menuTitle.ifBlank { "МЕНЮ" }
+                    val rawTitle = settings.menuTitle.ifBlank { "МЕНЮ" }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -219,44 +189,32 @@ fun DesktopScreen(
                 }
             }
 
-            // Top-Right Corner Action Buttons: Search, Lock/Key, Themes, Settings
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
-                NeuCircleIconButton(
-                    icon = Icons.Rounded.Search,
-                    contentDescription = "Поиск",
-                    tokens = tokens,
-                    onClick = { vm.showSearchModal.value = true }
-                )
+                NeuCircleIconButton(Icons.Rounded.Search, "Поиск", tokens) {
+                    vm.showSearchModal.value = true
+                }
                 NeuCircleIconButton(
                     icon = Icons.Rounded.Key,
                     contentDescription = "Защита паролем",
                     tokens = tokens,
                     tint = Color(0xFFEAB308),
-                    badgeDotColor = if (passwordHash.isNotBlank()) tokens.success else null,
-                    onClick = { vm.showPasswordModal.value = true }
-                )
+                    badgeDotColor = if (passwordHash.isNotBlank()) tokens.success else null
+                ) { vm.showPasswordModal.value = true }
                 NeuCircleIconButton(
                     icon = if (tokens.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
                     contentDescription = "Переключить тему",
-                    tokens = tokens,
-                    onClick = { vm.cycleTheme() }
-                )
-                NeuCircleIconButton(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = "Настройки",
-                    tokens = tokens,
-                    onClick = {
-                        vm.manageParentId.value = currentParentId
-                        vm.showSettingsModal.value = true
-                    }
-                )
+                    tokens = tokens
+                ) { vm.cycleTheme() }
+                NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens) {
+                    vm.manageParentId.value = navStack.lastOrNull()
+                    vm.showSettingsModal.value = true
+                }
             }
         }
 
-        // Quick Add Toolbar (toggled by long-press on empty space or + button)
         if (showQuickAddBar) {
             Row(
                 modifier = Modifier
@@ -269,19 +227,19 @@ fun DesktopScreen(
                 NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f)) {
                     showQuickAddBar = false
                     vm.editingCategoryId.value = null
-                    vm.categoryEditorParentId.value = currentParentId
+                    vm.categoryEditorParentId.value = null
                     vm.showCategoryEditor.value = true
                 }
                 NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
                     showQuickAddBar = false
                     vm.editingBlockId.value = null
-                    vm.blockEditorParentId.value = currentParentId
+                    vm.blockEditorParentId.value = null
                     vm.prefillBlockCode.value = null
                     vm.showBlockEditor.value = true
                 }
                 NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f)) {
                     showQuickAddBar = false
-                    vm.appPickerParentId.value = currentParentId
+                    vm.appPickerParentId.value = null
                     vm.loadInstalledAppsAsync()
                     vm.showAppPicker.value = true
                 }
@@ -291,17 +249,17 @@ fun DesktopScreen(
             }
         }
 
-        // 3. Fullscreen Desktop Canvas (No Boxed Window!)
+        // Полноэкранный рабочий стол (без рамки!)
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
                 .combinedClickable(
                     indication = null,
-                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    interactionSource = remember { MutableInteractionSource() },
                     onClick = {
                         if (isEditingTitle) {
-                            vm.renameActiveTitle(inlineTitleDraft)
+                            vm.updateSettings(true) { it.copy(menuTitle = inlineTitleDraft.trim().ifBlank { "МЕНЮ" }) }
                             isEditingTitle = false
                         }
                         if (showQuickAddBar) showQuickAddBar = false
@@ -312,37 +270,36 @@ fun DesktopScreen(
                     }
                 )
         ) {
-            if (visibleItems.isEmpty()) {
+            if (rootItems.isEmpty()) {
                 EmptyDesktopView(
-                    activeCat = activeCat,
                     tokens = tokens,
                     onAddCategory = {
                         vm.editingCategoryId.value = null
-                        vm.categoryEditorParentId.value = currentParentId
+                        vm.categoryEditorParentId.value = null
                         vm.showCategoryEditor.value = true
                     },
                     onAddBlock = {
                         vm.editingBlockId.value = null
-                        vm.blockEditorParentId.value = currentParentId
+                        vm.blockEditorParentId.value = null
                         vm.prefillBlockCode.value = null
                         vm.showBlockEditor.value = true
                     },
                     onAddApp = {
-                        vm.appPickerParentId.value = currentParentId
+                        vm.appPickerParentId.value = null
                         vm.loadInstalledAppsAsync()
                         vm.showAppPicker.value = true
                     }
                 )
             } else {
-                when (eff.activeStyle) {
+                when (settings.menuStyle) {
                     "list" -> {
                         DesktopListView(
-                            items = visibleItems,
+                            items = rootItems,
                             eff = eff,
                             tokens = tokens,
                             openWindowIds = openWindowIds,
                             isLockedFn = { vm.isItemLocked(it) },
-                            onItemClick = { vm.openItem(it.id) },
+                            onItemClick = { item, origin -> vm.openItem(item.id, origin) },
                             onItemLongClick = {
                                 DeviceStatsUtils.vibrate(context, 20)
                                 vm.actionSheetItemId.value = it.id
@@ -351,12 +308,12 @@ fun DesktopScreen(
                     }
                     "icons" -> {
                         DesktopGridView(
-                            items = visibleItems,
+                            items = rootItems,
                             eff = eff,
                             tokens = tokens,
                             openWindowIds = openWindowIds,
                             isLockedFn = { vm.isItemLocked(it) },
-                            onItemClick = { vm.openItem(it.id) },
+                            onItemClick = { item, origin -> vm.openItem(item.id, origin) },
                             onItemLongClick = {
                                 DeviceStatsUtils.vibrate(context, 20)
                                 vm.actionSheetItemId.value = it.id
@@ -364,21 +321,15 @@ fun DesktopScreen(
                         )
                     }
                     else -> {
-                        // "free": Real AOS Launcher Canvas with free drag-and-drop everywhere!
                         FreeLauncherCanvas(
-                            items = visibleItems,
-                            eff = eff,
+                            items = rootItems,
                             settings = settings,
                             tokens = tokens,
                             openWindowIds = openWindowIds,
                             draggingItemId = draggingItemId,
-                            backBtnRootBounds = backBtnRootBounds,
                             isLockedFn = { vm.isItemLocked(it) },
-                            onDragStateChange = { id, overBack ->
-                                draggingItemId = id
-                                hoveredBackBtn = overBack
-                            },
-                            onItemClick = { vm.openItem(it.id) },
+                            onDraggingChange = { draggingItemId = it },
+                            onItemClick = { item, origin -> vm.openItem(item.id, origin) },
                             onItemLongAction = { item ->
                                 DeviceStatsUtils.vibrate(context, 24)
                                 vm.actionSheetItemId.value = item.id
@@ -388,22 +339,13 @@ fun DesktopScreen(
                             },
                             onDropIntoFolder = { draggedId, folder ->
                                 vm.moveItemToParent(draggedId, folder.id, "Перемещено в «${folder.title}»")
-                            },
-                            onDropToBack = { draggedId ->
-                                val upperParent = activeCat?.parentId
-                                vm.moveItemToParent(
-                                    draggedId,
-                                    upperParent,
-                                    if (upperParent != null) "Перемещено на уровень выше" else "Перемещено в главное меню"
-                                )
                             }
                         )
                     }
                 }
             }
 
-            // Subtle floating '+' button in bottom-right of desktop canvas if user wants quick add without remembering long-press
-            if (visibleItems.isNotEmpty() && !showQuickAddBar) {
+            if (rootItems.isNotEmpty() && !showQuickAddBar) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -419,7 +361,6 @@ fun DesktopScreen(
             }
         }
 
-        // 4. Bottom Dock + Watermark
         Box(modifier = Modifier.fillMaxWidth()) {
             WatermarkBlik(
                 tokens = tokens,
@@ -443,56 +384,64 @@ fun DesktopScreen(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FreeLauncherCanvas(
     items: List<MenuItem>,
-    eff: EffectiveSettings,
     settings: MenuSettings,
     tokens: NeuThemeTokens,
     openWindowIds: Set<String>,
     draggingItemId: String?,
-    backBtnRootBounds: Rect?,
     isLockedFn: (MenuItem) -> Boolean,
-    onDragStateChange: (String?, Boolean) -> Unit,
-    onItemClick: (MenuItem) -> Unit,
+    onDraggingChange: (String?) -> Unit,
+    onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongAction: (MenuItem) -> Unit,
     onMovePosition: (String, Float, Float) -> Unit,
-    onDropIntoFolder: (String, MenuItem) -> Unit,
-    onDropToBack: (String) -> Unit
+    onDropIntoFolder: (String, MenuItem) -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val iconSizeDp = eff.iconSize.dp
-    val tileWidthDp = (eff.iconSize + 24).dp
-    val tileHeightDp = (eff.iconSize + 30).dp
 
-    var canvasRootTopLeft by remember { mutableStateOf(Offset.Zero) }
+    val cols = settings.desktopCols.coerceIn(2, 12)
+    val rows = settings.desktopRows.coerceIn(3, 16)
     var hoveredFolderId by remember { mutableStateOf<String?>(null) }
 
-    BoxWithConstraints(
-        modifier = Modifier
-            .fillMaxSize()
-            .onGloballyPositioned { coords ->
-                canvasRootTopLeft = coords.boundsInRoot().topLeft
-            }
-    ) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val tileWPx = with(density) { tileWidthDp.toPx() }
-        val tileHPx = with(density) { tileHeightDp.toPx() }
-        val maxX = (canvasW - tileWPx).coerceAtLeast(1f)
-        val maxY = (canvasH - tileHPx).coerceAtLeast(1f)
+        val cellWPx = canvasW / cols
+        val cellHPx = canvasH / rows
+        val cellWDp = with(density) { cellWPx.toDp() }
+        val cellHDp = with(density) { cellHPx.toDp() }
 
-        // Compute base positions for items (fallback grid if posX/posY < 0)
-        val itemCoords = remember(items, canvasW, canvasH) {
-            val cols = eff.iconCols.toIntOrNull() ?: 4
+        // Иконка автоматически подстраивается под размер ячейки и выбранный размер иконки
+        val fittedIconDp = minOf(
+            settings.iconSize.dp,
+            (cellWDp - 8.dp).coerceAtLeast(26.dp),
+            (cellHDp - 22.dp).coerceAtLeast(26.dp)
+        )
+
+        // Подсветка сетки во время перетаскивания
+        if (draggingItemId != null && settings.snapToGrid) {
+            val gridLineColor = tokens.accent.copy(alpha = 0.22f)
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                for (c in 0..cols) {
+                    val x = c * cellWPx
+                    drawLine(gridLineColor, Offset(x, 0f), Offset(x, canvasH), strokeWidth = 1.dp.toPx())
+                }
+                for (r in 0..rows) {
+                    val y = r * cellHPx
+                    drawLine(gridLineColor, Offset(0f, y), Offset(canvasW, y), strokeWidth = 1.dp.toPx())
+                }
+            }
+        }
+
+        val itemCoords = remember(items, canvasW, canvasH, cols, rows) {
             items.mapIndexed { index, item ->
-                val nx = if (item.posX >= 0f) item.posX.coerceIn(0f, 0.9f)
-                else ((index % cols) * (1f / cols) + 0.02f).coerceIn(0f, 0.85f)
-                val ny = if (item.posY >= 0f) item.posY.coerceIn(0f, 0.9f)
-                else ((index / cols) * 0.145f + 0.02f).coerceIn(0f, 0.86f)
+                val nx = if (item.posX >= 0f) item.posX.coerceIn(0f, 1f - 1f / cols)
+                else ((index % cols).toFloat() / cols)
+                val ny = if (item.posY >= 0f) item.posY.coerceIn(0f, 1f - 1f / rows)
+                else (((index / cols) % rows).toFloat() / rows)
                 item.id to Offset(nx * canvasW, ny * canvasH)
             }.toMap()
         }
@@ -502,18 +451,24 @@ private fun FreeLauncherCanvas(
                 val baseOffset = itemCoords[item.id] ?: Offset.Zero
                 var dragOffset by remember(item.id, baseOffset) { mutableStateOf(Offset.Zero) }
                 var isDraggingThis by remember { mutableStateOf(false) }
+                var itemRootCenter by remember { mutableStateOf<Offset?>(null) }
                 val isFolderHover = hoveredFolderId == item.id
 
+                val maxX = (canvasW - cellWPx).coerceAtLeast(0f)
+                val maxY = (canvasH - cellHPx).coerceAtLeast(0f)
                 val curX = (baseOffset.x + dragOffset.x).coerceIn(0f, maxX)
                 val curY = (baseOffset.y + dragOffset.y).coerceIn(0f, maxY)
 
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
-                        .width(tileWidthDp)
+                        .size(cellWDp, cellHDp)
                         .zIndex(if (isDraggingThis) 10f else 1f)
-                        .scale(if (isDraggingThis) 1.09f else if (isFolderHover) 1.08f else 1f)
-                        .pointerInput(item.id, itemCoords, backBtnRootBounds) {
+                        .scale(if (isDraggingThis) 1.1f else if (isFolderHover) 1.08f else 1f)
+                        .onGloballyPositioned { coords ->
+                            itemRootCenter = coords.boundsInRoot().center
+                        }
+                        .pointerInput(item.id, itemCoords, cols, rows) {
                             var holdActionJob: kotlinx.coroutines.Job? = null
                             var totalDragDist = 0f
                             var cancelledForAction = false
@@ -523,18 +478,18 @@ private fun FreeLauncherCanvas(
                                     cancelledForAction = false
                                     totalDragDist = 0f
                                     isDraggingThis = true
-                                    onDragStateChange(item.id, false)
+                                    onDraggingChange(item.id)
                                     DeviceStatsUtils.vibrate(context, 18)
 
                                     holdActionJob?.cancel()
                                     holdActionJob = scope.launch {
                                         delay(420L)
-                                        if (isDraggingThis && totalDragDist < 18f) {
+                                        if (isDraggingThis && totalDragDist < 16f) {
                                             cancelledForAction = true
                                             isDraggingThis = false
                                             dragOffset = Offset.Zero
                                             hoveredFolderId = null
-                                            onDragStateChange(null, false)
+                                            onDraggingChange(null)
                                             onItemLongAction(item)
                                         }
                                     }
@@ -544,53 +499,37 @@ private fun FreeLauncherCanvas(
                                     change.consume()
                                     dragOffset += dragAmount
                                     totalDragDist += hypot(dragAmount.x, dragAmount.y)
-                                    if (totalDragDist > 18f) {
-                                        holdActionJob?.cancel()
+                                    if (totalDragDist > 16f) holdActionJob?.cancel()
+
+                                    val centerX = baseOffset.x + dragOffset.x + cellWPx / 2f
+                                    val centerY = baseOffset.y + dragOffset.y + cellHPx / 2f
+
+                                    val targetFolder = items.firstOrNull { other ->
+                                        other.id != item.id && other.type == "category" && run {
+                                            val oPos = itemCoords[other.id] ?: return@run false
+                                            val oCx = oPos.x + cellWPx / 2f
+                                            val oCy = oPos.y + cellHPx / 2f
+                                            hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
+                                        }
                                     }
-
-                                    val centerX = baseOffset.x + dragOffset.x + tileWPx / 2f
-                                    val centerY = baseOffset.y + dragOffset.y + tileHPx / 2f
-                                    val rootPoint = Offset(canvasRootTopLeft.x + centerX, canvasRootTopLeft.y + centerY)
-
-                                    val overBack = backBtnRootBounds?.inflate(24f)?.contains(rootPoint) == true
-                                    onDragStateChange(item.id, overBack)
-
-                                    if (overBack) {
-                                        hoveredFolderId = null
-                                    } else {
-                                        val targetFolder = items.firstOrNull { other ->
-                                            other.id != item.id && other.type == "category" && run {
-                                                val oPos = itemCoords[other.id] ?: return@run false
-                                                val oCx = oPos.x + tileWPx / 2f
-                                                val oCy = oPos.y + tileHPx / 2f
-                                                hypot(centerX - oCx, centerY - oCy) < tileWPx * 0.45f
-                                            }
-                                        }
-                                        if (targetFolder?.id != hoveredFolderId) {
-                                            hoveredFolderId = targetFolder?.id
-                                            if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
-                                        }
+                                    if (targetFolder?.id != hoveredFolderId) {
+                                        hoveredFolderId = targetFolder?.id
+                                        if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
                                     }
                                 },
                                 onDragEnd = {
                                     holdActionJob?.cancel()
                                     if (cancelledForAction) return@detectDragGesturesAfterLongPress
-                                    val centerX = baseOffset.x + dragOffset.x + tileWPx / 2f
-                                    val centerY = baseOffset.y + dragOffset.y + tileHPx / 2f
-                                    val rootPoint = Offset(canvasRootTopLeft.x + centerX, canvasRootTopLeft.y + centerY)
-                                    val overBack = backBtnRootBounds?.inflate(24f)?.contains(rootPoint) == true
                                     val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
-
-                                    val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.88f)
-                                    val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.88f)
+                                    val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
+                                    val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
 
                                     isDraggingThis = false
                                     dragOffset = Offset.Zero
                                     hoveredFolderId = null
-                                    onDragStateChange(null, false)
+                                    onDraggingChange(null)
 
                                     when {
-                                        overBack -> onDropToBack(item.id)
                                         folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
                                         totalDragDist > 8f -> onMovePosition(item.id, nx, ny)
                                     }
@@ -600,15 +539,16 @@ private fun FreeLauncherCanvas(
                                     isDraggingThis = false
                                     dragOffset = Offset.Zero
                                     hoveredFolderId = null
-                                    onDragStateChange(null, false)
+                                    onDraggingChange(null)
                                 }
                             )
                         }
-                        .clickable { onItemClick(item) }
+                        .clickable { onItemClick(item, itemRootCenter) },
+                    contentAlignment = Alignment.Center
                 ) {
                     DesktopTileContent(
                         item = item,
-                        iconSize = iconSizeDp,
+                        iconSize = fittedIconDp,
                         tokens = tokens,
                         isRunning = openWindowIds.contains(item.id),
                         isLocked = isLockedFn(item),
@@ -622,17 +562,17 @@ private fun FreeLauncherCanvas(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DesktopGridView(
+fun DesktopGridView(
     items: List<MenuItem>,
     eff: EffectiveSettings,
     tokens: NeuThemeTokens,
     openWindowIds: Set<String>,
     isLockedFn: (MenuItem) -> Boolean,
-    onItemClick: (MenuItem) -> Unit,
+    onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongClick: (MenuItem) -> Unit
 ) {
     val cols = eff.iconCols.toIntOrNull()
-    val gridCells = if (cols != null) GridCells.Fixed(cols.coerceIn(2, 8)) else GridCells.Adaptive((eff.iconSize + 18).dp)
+    val gridCells = if (cols != null) GridCells.Fixed(cols.coerceIn(2, 10)) else GridCells.Adaptive((eff.iconSize + 18).dp)
 
     LazyVerticalGrid(
         columns = gridCells,
@@ -641,11 +581,13 @@ private fun DesktopGridView(
         modifier = Modifier.fillMaxSize()
     ) {
         items(items, key = { it.id }) { item ->
+            var center by remember { mutableStateOf<Offset?>(null) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { center = it.boundsInRoot().center }
                     .combinedClickable(
-                        onClick = { onItemClick(item) },
+                        onClick = { onItemClick(item, center) },
                         onLongClick = { onItemLongClick(item) }
                     ),
                 contentAlignment = Alignment.Center
@@ -665,13 +607,13 @@ private fun DesktopGridView(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun DesktopListView(
+fun DesktopListView(
     items: List<MenuItem>,
     eff: EffectiveSettings,
     tokens: NeuThemeTokens,
     openWindowIds: Set<String>,
     isLockedFn: (MenuItem) -> Boolean,
-    onItemClick: (MenuItem) -> Unit,
+    onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongClick: (MenuItem) -> Unit
 ) {
     val gap = maxOf(8, (eff.base.itemPadY * 0.78f).roundToInt()).dp
@@ -683,12 +625,15 @@ private fun DesktopListView(
             val isCat = item.type == "category"
             val isRunning = openWindowIds.contains(item.id)
             val locked = isLockedFn(item)
+            var center by remember { mutableStateOf<Offset?>(null) }
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onGloballyPositioned { center = it.boundsInRoot().center }
                     .neuRaised(tokens, depthScale = 0.85f)
                     .combinedClickable(
-                        onClick = { onItemClick(item) },
+                        onClick = { onItemClick(item, center) },
                         onLongClick = { onItemLongClick(item) }
                     )
                     .padding(horizontal = 16.dp, vertical = eff.base.itemPadY.dp),
@@ -701,13 +646,7 @@ private fun DesktopListView(
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     if (eff.showIconsInList) {
-                        MenuItemIconBox(
-                            iconRaw = item.icon,
-                            itemType = item.type,
-                            packageName = item.packageName,
-                            size = 28.dp,
-                            tokens = tokens
-                        )
+                        MenuItemIconBox(item.icon, item.type, item.packageName, 28.dp, tokens)
                     }
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -734,10 +673,7 @@ private fun DesktopListView(
                     }
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.badge.isNotBlank()) {
                         Box(
                             modifier = Modifier
@@ -751,12 +687,7 @@ private fun DesktopListView(
                         }
                     }
                     if (isRunning) {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(tokens.accent)
-                        )
+                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(tokens.accent))
                     }
                     if (isCat) {
                         Text("›", color = tokens.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -768,7 +699,7 @@ private fun DesktopListView(
 }
 
 @Composable
-private fun DesktopTileContent(
+fun DesktopTileContent(
     item: MenuItem,
     iconSize: Dp,
     tokens: NeuThemeTokens,
@@ -778,45 +709,38 @@ private fun DesktopTileContent(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.padding(2.dp)
     ) {
         Box(
-            modifier = Modifier
-                .then(
-                    if (isDropTarget) Modifier
-                        .border(2.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp * 1.25f))
-                        .padding(2.dp)
-                    else Modifier
-                ),
+            modifier = Modifier.then(
+                if (isDropTarget) Modifier
+                    .border(2.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp * 1.25f))
+                    .padding(2.dp)
+                else Modifier
+            ),
             contentAlignment = Alignment.Center
         ) {
-            MenuItemIconBox(
-                iconRaw = item.icon,
-                itemType = item.type,
-                packageName = item.packageName,
-                size = iconSize,
-                tokens = tokens
-            )
+            MenuItemIconBox(item.icon, item.type, item.packageName, iconSize, tokens)
             if (item.badge.isNotBlank()) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .offset(x = 4.dp, y = (-4).dp)
-                        .defaultMinSize(minWidth = 19.dp, minHeight = 19.dp)
+                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
                         .clip(CircleShape)
                         .background(tokens.danger)
-                        .padding(horizontal = 5.dp),
+                        .padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(item.badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
+                    Text(item.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
                 }
             }
             if (isLocked) {
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
-                        .size(18.dp)
+                        .size(17.dp)
                         .clip(CircleShape)
                         .background(tokens.surfaceAlt)
                         .border(1.dp, tokens.borderColor, CircleShape),
@@ -829,7 +753,7 @@ private fun DesktopTileContent(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .offset(y = 4.dp)
+                        .offset(y = 3.dp)
                         .width(12.dp)
                         .height(3.dp)
                         .clip(CircleShape)
@@ -838,20 +762,20 @@ private fun DesktopTileContent(
             }
         }
 
-        val labelSize = (tokens.fontSizeSp * 0.68f).coerceIn(11f, 14f).sp
+        val labelSize = (tokens.fontSizeSp * 0.65f).coerceIn(10f, 13f).sp
         Text(
-            text = tokens.formatText(item.title.ifBlank { if (item.type == "category") "КАТЕГОРИЯ" else "БЛОК" }),
+            text = tokens.formatText(item.title.ifBlank { if (item.type == "category") "ПАПКА" else "БЛОК" }),
             color = tokens.text,
             fontSize = labelSize,
             fontWeight = FontWeight.SemiBold,
             fontFamily = tokens.fontFamily,
-            letterSpacing = (tokens.letterSpacingSp * 0.5f).sp,
+            letterSpacing = (tokens.letterSpacingSp * 0.4f).sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             style = TextStyle(
-                shadow = androidx.compose.ui.graphics.Shadow(
-                    color = Color.Black.copy(alpha = 0.55f),
+                shadow = Shadow(
+                    color = Color.Black.copy(alpha = 0.65f),
                     offset = Offset(0f, 1f),
                     blurRadius = 3f
                 )
@@ -863,7 +787,6 @@ private fun DesktopTileContent(
 
 @Composable
 private fun EmptyDesktopView(
-    activeCat: MenuItem?,
     tokens: NeuThemeTokens,
     onAddCategory: () -> Unit,
     onAddBlock: () -> Unit,
@@ -879,17 +802,13 @@ private fun EmptyDesktopView(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
-                text = if (activeCat != null) "В категории «${activeCat.title}» пока пусто."
-                else "Рабочий стол пока пуст.\nСоздайте папку, HTML-блок или добавьте Android-приложение.",
+                text = "Рабочий стол пока пуст.\nСоздайте папку, HTML-блок или добавьте Android-приложение.",
                 color = tokens.textMuted,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
                 fontFamily = tokens.fontFamily
             )
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f), onClick = onAddCategory)
                 NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f), onClick = onAddBlock)
             }

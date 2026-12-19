@@ -437,6 +437,19 @@ private fun GeneralSettingsTab(
             vm.updateSettings(true) { it.copy(snapToGrid = v) }
         }
 
+        NeuSliderRow("СТОЛБЦЫ РАБОЧЕГО СТОЛА", settings.desktopCols.toFloat(), 2f..12f, "", tokens) { v ->
+            vm.updateSettings { it.copy(desktopCols = v.roundToInt()) }
+        }
+        NeuSliderRow("СТРОКИ РАБОЧЕГО СТОЛА", settings.desktopRows.toFloat(), 3f..16f, "", tokens) { v ->
+            vm.updateSettings { it.copy(desktopRows = v.roundToInt()) }
+        }
+        NeuSliderRow("КОЛОНОК В ОКНЕ ПАПКИ", settings.folderCols.toFloat(), 2f..6f, "", tokens) { v ->
+            vm.updateSettings { it.copy(folderCols = v.roundToInt()) }
+        }
+        NeuSliderRow("АНИМАЦИЯ ПАПКИ (0 = ВЫКЛ)", settings.folderAnimMs.toFloat(), 0f..450f, " МС", tokens) { v ->
+            vm.updateSettings { it.copy(folderAnimMs = v.roundToInt()) }
+        }
+
         // Icon size & grid
         NeuSliderRow("РАЗМЕР ИКОНОК", settings.iconSize.toFloat(), 44f..96f, "PX", tokens) { v ->
             vm.updateSettings { it.copy(iconSize = v.roundToInt()) }

@@ -22,12 +22,16 @@ data class MenuSettings(
     val flagSecure: Boolean = false,
     val systemLauncherEnabled: Boolean = false,
     val menuStyle: String = "free",
-    val categoryStyle: String = "free",
+    val categoryStyle: String = "icons",
     val snapToGrid: Boolean = true,
-    val iconSize: Int = 64,
+    val desktopCols: Int = 5,
+    val desktopRows: Int = 7,
+    val folderCols: Int = 3,
+    val folderAnimMs: Int = 240,
+    val iconSize: Int = 60,
     val iconCols: String = "auto",
     val iconGapX: Int = 10,
-    val iconGapY: Int = 16,
+    val iconGapY: Int = 14,
     val showIconsInList: Boolean = true,
     val menuTitle: String = "МЕНЮ",
     val accent: String = "#007aff",
@@ -37,7 +41,7 @@ data class MenuSettings(
     val fontFamily: String = "system",
     val fontSize: Int = 16,
     val letterSpacing: Float = 0.5f,
-    val menuWidth: Int = 400,
+    val menuWidth: Int = 340,
     val itemPadY: Int = 14,
     val textShadow: Boolean = false,
     val uppercase: Boolean = true,
@@ -60,7 +64,7 @@ data class CategorySettings(
 @Serializable
 data class MenuItem(
     val id: String,
-    val type: String = "block", // "category" | "block" | "app"
+    val type: String = "block",
     val parentId: String? = null,
     val title: String = "",
     val icon: String = "",
@@ -223,9 +227,6 @@ object AppPresets {
         "car" to """<path d="M14 16H9m10 0h3v-3.15a1 1 0 0 0-.84-.99L16 11l-2.7-3.6a1 1 0 0 0-.8-.4H5.24a2 2 0 0 0-1.8 1.1l-.8 1.63A6 6 0 0 0 2 12.42V16h2"/><circle cx="6.5" cy="16.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>""",
         "med" to """<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>"""
     )
-
-    fun makeSvgString(paths: String, colorHex: String): String =
-        """<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="$colorHex" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">$paths</svg>"""
 
     const val BLOCK_TEMPLATE = """<div class="card" style="display:flex; flex-direction:column; gap:12px;">
   <h2 style="margin:0;">Мой блок</h2>

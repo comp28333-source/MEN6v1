@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.webkit.ValueCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -25,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import com.blik.mmenu.ui.components.ToastOverlay
 import com.blik.mmenu.ui.dialogs.*
 import com.blik.mmenu.ui.screens.DesktopScreen
+import com.blik.mmenu.ui.screens.FolderPopupOverlay
 import com.blik.mmenu.ui.screens.WorkspaceOverlay
 import com.blik.mmenu.ui.theme.DesktopWallpaperLayer
 import com.blik.mmenu.ui.theme.ProvideNeuTheme
@@ -58,7 +60,7 @@ class MainActivity : FragmentActivity() {
         handleIncomingIntent(intent)
 
         setContent {
-            MMenu6AppRoot()
+            BlLauncherRoot()
         }
     }
 
@@ -100,12 +102,14 @@ class MainActivity : FragmentActivity() {
     }
 
     @Composable
-    private fun MMenu6AppRoot() {
+    private fun BlLauncherRoot() {
         val settings by vm.settings.collectAsState()
         val eff by vm.effectiveSettings.collectAsState()
         val tokens by vm.tokens.collectAsState()
         val allItems by vm.items.collectAsState()
         val navStack by vm.navStack.collectAsState()
+        val folderOrigin by vm.folderOrigin.collectAsState()
+        val isFolderClosing by vm.isFolderClosing.collectAsState()
         val passwordHash by vm.passwordHash.collectAsState()
         val isLockedScreen by vm.isLockedScreen.collectAsState()
         val vaultItem by vm.vaultPromptItem.collectAsState()
@@ -145,12 +149,11 @@ class MainActivity : FragmentActivity() {
         var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedImportText by remember { mutableStateOf<String?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
+        var pendingWebFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
         var iconPickTarget by remember { mutableStateOf("block") }
 
-        LaunchedEffect(settings.flagSecure, isLockedScreen, vaultItem) {
-            val secure = settings.flagSecure && (isLockedScreen || vaultItem != null || settings.systemLauncherEnabled.not())
+        LaunchedEffect(settings.flagSecure) {
             SystemBarsUtils.setFlagSecure(this@MainActivity, settings.flagSecure)
-            if (secure) Unit
         }
 
         val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -215,6 +218,11 @@ class MainActivity : FragmentActivity() {
             }
         }
 
+        val webFileChooserLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+            pendingWebFileCallback?.onReceiveValue(if (uris.isEmpty()) null else uris.toTypedArray())
+            pendingWebFileCallback = null
+        }
+
         val exportDocumentSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/octet-stream")) { uri ->
             val content = pendingSaveContent
             pendingSaveContent = null
@@ -237,7 +245,7 @@ class MainActivity : FragmentActivity() {
             lifecycleScope.launch {
                 val json = vm.buildFullBackupJson()
                 val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
-                vm.exportModalData.value = "mmenu6-backup-$dateStr.json" to json
+                vm.exportModalData.value = "blLauncher-backup-$dateStr.json" to json
             }
         }
 
@@ -249,7 +257,6 @@ class MainActivity : FragmentActivity() {
             }
         }
 
-        // Hardware Back Button Handling
         BackHandler(enabled = !isLockedScreen) {
             vm.resetAutoLockTimer()
             when {
@@ -283,10 +290,8 @@ class MainActivity : FragmentActivity() {
 
         ProvideNeuTheme(tokens) {
             Box(modifier = Modifier.fillMaxSize()) {
-                // Wallpaper & Background
                 DesktopWallpaperLayer(settings = settings, tokens = tokens)
 
-                // Fullscreen Launcher Desktop (No boxed window!)
                 DesktopScreen(
                     vm = vm,
                     settings = settings,
@@ -299,7 +304,21 @@ class MainActivity : FragmentActivity() {
                     storageSizeLabel = storageSizeLabel
                 )
 
-                // Active HTML Block Workspace + Split View
+                // Всплывающее окно открытой папки с анимацией из нажатой иконки
+                if (navStack.isNotEmpty()) {
+                    FolderPopupOverlay(
+                        vm = vm,
+                        settings = settings,
+                        eff = eff,
+                        tokens = tokens,
+                        allItems = allItems,
+                        navStack = navStack,
+                        openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
+                        originInRoot = folderOrigin,
+                        isClosing = isFolderClosing
+                    )
+                }
+
                 if (isWorkspaceOpen && openWindows.isNotEmpty()) {
                     WorkspaceOverlay(
                         vm = vm,
@@ -309,11 +328,15 @@ class MainActivity : FragmentActivity() {
                         splitMode = splitMode,
                         splitSecondId = splitSecondId,
                         allItems = allItems,
-                        onRequestSaveFile = saveFileViaSaf
+                        onRequestSaveFile = saveFileViaSaf,
+                        onRequestWebFileChooser = { cb, types ->
+                            pendingWebFileCallback?.onReceiveValue(null)
+                            pendingWebFileCallback = cb
+                            webFileChooserLauncher.launch(if (types.isNotEmpty()) types else arrayOf("*/*"))
+                        }
                     )
                 }
 
-                // Modals & Pickers
                 if (showSettings) {
                     SettingsModal(
                         vm = vm,
@@ -451,7 +474,7 @@ class MainActivity : FragmentActivity() {
                         tokens = tokens,
                         errors = errs,
                         onClear = {
-                            if (activeWindowId != null) vm.clearBlockErrors(activeWindowId!!)
+                            activeWindowId?.let { vm.clearBlockErrors(it) }
                             vm.showErrorConsole.value = false
                         }
                     ) { vm.showErrorConsole.value = false }
@@ -492,7 +515,7 @@ class MainActivity : FragmentActivity() {
                         onRequestBiometric = {
                             SecurityUtils.showBiometricPrompt(
                                 activity = this@MainActivity,
-                                title = "mMenu6",
+                                title = "blLauncher",
                                 subtitle = "Подтвердите вход",
                                 onSuccess = { vm.unlockAppWithBiometric() },
                                 onError = { vm.showToast(it) }
