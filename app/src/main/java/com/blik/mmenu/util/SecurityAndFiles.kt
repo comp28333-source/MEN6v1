@@ -3,11 +3,12 @@ package com.blik.mmenu.util
 import android.app.Activity
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.appwidget.AppWidgetManager
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -35,8 +36,10 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.fragment.app.FragmentActivity
 import com.blik.mmenu.model.InstalledAppInfo
+import com.blik.mmenu.model.WidgetProviderItem
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
+import kotlin.math.ceil
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -124,18 +127,31 @@ object SystemBarsUtils {
         }
     }
 
-    fun setSystemLauncherEnabled(context: Context, enabled: Boolean, openChooser: Boolean = false) {
-        val pm = context.packageManager
-        val comp = ComponentName(context.packageName, "${context.packageName}.HomeLauncherAlias")
-        val state = if (enabled) {
-            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-        } else {
-            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+    fun applyScreenOrientation(activity: Activity, mode: String) {
+        val target = when (mode) {
+            "portrait" -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            "landscape" -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+            else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
-        pm.setComponentEnabledSetting(comp, state, PackageManager.DONT_KILL_APP)
-        if (enabled && openChooser) {
+        if (activity.requestedOrientation != target) {
+            activity.requestedOrientation = target
+        }
+    }
+
+    fun isDefaultLauncher(context: Context): Boolean {
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        val resolved = context.packageManager.resolveActivity(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        return resolved?.activityInfo?.packageName == context.packageName
+    }
+
+    fun openHomeLauncherSettings(context: Context) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        }.onFailure {
             runCatching {
-                context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                val intent = Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
             }
         }
     }
@@ -175,7 +191,7 @@ object DeviceStatsUtils {
             nm.createNotificationChannel(ch)
             val notif = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
-                .setContentTitle(title.ifBlank { "mMenu6" })
+                .setContentTitle(title.ifBlank { "blLauncher" })
                 .setContentText(text)
                 .setAutoCancel(true)
                 .build()
@@ -185,7 +201,7 @@ object DeviceStatsUtils {
 }
 
 object AppLauncherUtils {
-    private val appIconCache = LruCache<String, ImageBitmap>(120)
+    private val appIconCache = LruCache<String, ImageBitmap>(180)
 
     fun loadInstalledApps(context: Context): List<InstalledAppInfo> {
         val pm = context.packageManager
@@ -224,10 +240,55 @@ object AppLauncherUtils {
             true
         }.getOrDefault(false)
     }
+
+    fun openAppInfo(context: Context, packageName: String) {
+        runCatching {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+        }
+    }
+}
+
+object WidgetUtils {
+    fun loadInstalledWidgets(context: Context): List<WidgetProviderItem> {
+        val pm = context.packageManager
+        val awm = AppWidgetManager.getInstance(context)
+        val providers = awm.installedProviders
+        val result = ArrayList<WidgetProviderItem>(providers.size)
+        val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
+        for (info in providers) {
+            val pkg = info.provider.packageName
+            val cls = info.provider.className
+            val label = runCatching { info.loadLabel(pm) }.getOrNull()?.trim().takeUnless { it.isNullOrEmpty() } ?: cls.substringAfterLast('.')
+            val appLabel = runCatching {
+                val ai = pm.getApplicationInfo(pkg, 0)
+                pm.getApplicationLabel(ai).toString()
+            }.getOrDefault(pkg)
+            val minWdp = (info.minWidth / density).roundToInt()
+            val minHdp = (info.minHeight / density).roundToInt()
+            val cols = ceil(minWdp / 76.0).toInt().coerceIn(1, 5)
+            val rows = ceil(minHdp / 76.0).toInt().coerceIn(1, 5)
+            result.add(
+                WidgetProviderItem(
+                    providerPackage = pkg,
+                    providerClass = cls,
+                    label = label,
+                    appLabel = appLabel,
+                    minCols = cols,
+                    minRows = rows
+                )
+            )
+        }
+        result.sortWith(compareBy({ it.appLabel.lowercase() }, { it.label.lowercase() }))
+        return result
+    }
 }
 
 object ImageAndFileUtils {
-    private val imageCache = LruCache<String, ImageBitmap>(48)
+    private val imageCache = LruCache<String, ImageBitmap>(64)
 
     fun decodeBase64ToImageBitmap(raw: String): ImageBitmap? {
         if (raw.isBlank()) return null
@@ -281,7 +342,7 @@ object ImageAndFileUtils {
 
     fun copyToClipboard(context: Context, text: String) {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("mMenu6", text))
+        cm.setPrimaryClip(ClipData.newPlainText("blLauncher", text))
     }
 
     fun readFromClipboard(context: Context): String? {

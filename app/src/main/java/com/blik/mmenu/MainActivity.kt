@@ -1,12 +1,16 @@
 package com.blik.mmenu
 
 import android.Manifest
+import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.view.View
 import android.webkit.ValueCallback
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -24,8 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.blik.mmenu.model.MenuItem
+import com.blik.mmenu.model.WidgetProviderItem
 import com.blik.mmenu.ui.components.ToastOverlay
 import com.blik.mmenu.ui.dialogs.*
+import com.blik.mmenu.ui.screens.AppDrawerOverlay
 import com.blik.mmenu.ui.screens.DesktopScreen
 import com.blik.mmenu.ui.screens.FolderPopupOverlay
 import com.blik.mmenu.ui.screens.WorkspaceOverlay
@@ -46,9 +53,18 @@ class MainActivity : FragmentActivity() {
     private val vm: MenuViewModel by viewModels()
     private var lastBackTapTime = 0L
 
+    private val appWidgetManager by lazy { AppWidgetManager.getInstance(this) }
+    private val appWidgetHost by lazy { AppWidgetHost(this, 1024) }
+    private val widgetHostViews = mutableMapOf<Int, View>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SystemBarsUtils.applyImmersiveMode(this)
+
+        vm.onDeleteWidgetHostId = { wId ->
+            widgetHostViews.remove(wId)
+            runCatching { appWidgetHost.deleteAppWidgetId(wId) }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -65,6 +81,17 @@ class MainActivity : FragmentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        runCatching { appWidgetHost.startListening() }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        runCatching { appWidgetHost.stopListening() }
+        vm.onAppBackgrounded()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIncomingIntent(intent)
@@ -73,11 +100,6 @@ class MainActivity : FragmentActivity() {
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) SystemBarsUtils.applyImmersiveMode(this)
-    }
-
-    override fun onStop() {
-        super.onStop()
-        vm.onAppBackgrounded()
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
@@ -102,6 +124,18 @@ class MainActivity : FragmentActivity() {
         return "block.html"
     }
 
+    private fun getOrCreateWidgetView(item: MenuItem): View? {
+        if (item.appWidgetId <= 0) return null
+        widgetHostViews[item.appWidgetId]?.let { return it }
+        return runCatching {
+            val info = appWidgetManager.getAppWidgetInfo(item.appWidgetId) ?: return null
+            val v = appWidgetHost.createView(this, item.appWidgetId, info)
+            v.setAppWidget(item.appWidgetId, info)
+            widgetHostViews[item.appWidgetId] = v
+            v
+        }.getOrNull()
+    }
+
     @Composable
     private fun BlLauncherRoot() {
         val settings by vm.settings.collectAsState()
@@ -123,6 +157,8 @@ class MainActivity : FragmentActivity() {
         val toastMsg by vm.toastMessage.collectAsState()
         val installedApps by vm.installedApps.collectAsState()
         val appsLoading by vm.appsLoading.collectAsState()
+        val installedWidgets by vm.installedWidgets.collectAsState()
+        val widgetsLoading by vm.widgetsLoading.collectAsState()
 
         val showSettings by vm.showSettingsModal.collectAsState()
         val showCatEditor by vm.showCategoryEditor.collectAsState()
@@ -134,6 +170,11 @@ class MainActivity : FragmentActivity() {
         val prefillCode by vm.prefillBlockCode.collectAsState()
         val showAppPicker by vm.showAppPicker.collectAsState()
         val appPickerParentId by vm.appPickerParentId.collectAsState()
+        val showAppDrawer by vm.showAppDrawer.collectAsState()
+        val showAppEditor by vm.showAppEditor.collectAsState()
+        val editAppId by vm.editingAppId.collectAsState()
+        val showWidgetPicker by vm.showWidgetPicker.collectAsState()
+        val editWidgetId by vm.editingWidgetId.collectAsState()
         val showSearch by vm.showSearchModal.collectAsState()
         val showTasks by vm.showTaskSwitcher.collectAsState()
         val showPwdModal by vm.showPasswordModal.collectAsState()
@@ -147,14 +188,84 @@ class MainActivity : FragmentActivity() {
 
         var pickedCatIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedBlockIconUrl by remember { mutableStateOf<String?>(null) }
+        var pickedAppIconUrl by remember { mutableStateOf<String?>(null) }
+        var pickedDrawerIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedImportText by remember { mutableStateOf<String?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
         var pendingWebFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
         var iconPickTarget by remember { mutableStateOf("block") }
+        var pendingWidget by remember { mutableStateOf<Pair<Int, WidgetProviderItem>?>(null) }
 
         LaunchedEffect(settings.flagSecure) {
             SystemBarsUtils.setFlagSecure(this@MainActivity, settings.flagSecure)
+        }
+        LaunchedEffect(settings.screenOrientation) {
+            SystemBarsUtils.applyScreenOrientation(this@MainActivity, settings.screenOrientation)
+        }
+
+        val widgetConfigLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val pw = pendingWidget
+            pendingWidget = null
+            if (pw != null) {
+                val (wId, pItem) = pw
+                if (res.resultCode == RESULT_OK) {
+                    vm.addWidgetItem(wId, pItem.label, pItem.minCols, pItem.minRows)
+                } else {
+                    runCatching { appWidgetHost.deleteAppWidgetId(wId) }
+                }
+            }
+        }
+
+        val finishWidgetBind: (Int, WidgetProviderItem) -> Unit = { wId, pItem ->
+            val info = appWidgetManager.getAppWidgetInfo(wId)
+            if (info?.configure != null) {
+                pendingWidget = wId to pItem
+                val cfgIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_CONFIGURE).apply {
+                    component = info.configure
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wId)
+                }
+                runCatching { widgetConfigLauncher.launch(cfgIntent) }.onFailure {
+                    pendingWidget = null
+                    vm.addWidgetItem(wId, pItem.label, pItem.minCols, pItem.minRows)
+                }
+            } else {
+                vm.addWidgetItem(wId, pItem.label, pItem.minCols, pItem.minRows)
+            }
+        }
+
+        val widgetBindLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
+            val pw = pendingWidget
+            pendingWidget = null
+            if (pw != null) {
+                val (wId, pItem) = pw
+                if (res.resultCode == RESULT_OK) {
+                    finishWidgetBind(wId, pItem)
+                } else {
+                    runCatching { appWidgetHost.deleteAppWidgetId(wId) }
+                }
+            }
+        }
+
+        val startAddWidget: (WidgetProviderItem) -> Unit = { pItem ->
+            vm.showWidgetPicker.value = false
+            val wId = appWidgetHost.allocateAppWidgetId()
+            val comp = ComponentName(pItem.providerPackage, pItem.providerClass)
+            val bound = runCatching { appWidgetManager.bindAppWidgetIdIfAllowed(wId, comp) }.getOrDefault(false)
+            if (bound) {
+                finishWidgetBind(wId, pItem)
+            } else {
+                pendingWidget = wId to pItem
+                val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wId)
+                    putExtra(AppWidgetManager.EXTRA_APPWIDGET_PROVIDER, comp)
+                }
+                runCatching { widgetBindLauncher.launch(bindIntent) }.onFailure {
+                    pendingWidget = null
+                    runCatching { appWidgetHost.deleteAppWidgetId(wId) }
+                    vm.showToast("Не удалось добавить виджет")
+                }
+            }
         }
 
         val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -179,8 +290,12 @@ class MainActivity : FragmentActivity() {
                     val dataUrl = ImageAndFileUtils.encodeUriToDataUrl(this@MainActivity, uri, 192, false)
                     withContext(Dispatchers.Main) {
                         if (dataUrl != null) {
-                            if (iconPickTarget == "category") pickedCatIconUrl = dataUrl
-                            else pickedBlockIconUrl = dataUrl
+                            when (iconPickTarget) {
+                                "category" -> pickedCatIconUrl = dataUrl
+                                "app" -> pickedAppIconUrl = dataUrl
+                                "drawer" -> pickedDrawerIconUrl = dataUrl
+                                else -> pickedBlockIconUrl = dataUrl
+                            }
                             vm.showToast("Иконка загружена")
                         } else {
                             vm.showToast("Не удалось загрузить иконку")
@@ -270,6 +385,9 @@ class MainActivity : FragmentActivity() {
                 showErrConsole -> vm.showErrorConsole.value = false
                 showBlockEditor -> vm.showBlockEditor.value = false
                 showCatEditor -> vm.showCategoryEditor.value = false
+                showAppEditor -> vm.showAppEditor.value = false
+                editWidgetId != null -> vm.editingWidgetId.value = null
+                showWidgetPicker -> vm.showWidgetPicker.value = false
                 showAppPicker -> vm.showAppPicker.value = false
                 moveTargetId != null -> vm.moveTargetItemId.value = null
                 actionSheetId != null -> vm.actionSheetItemId.value = null
@@ -280,6 +398,7 @@ class MainActivity : FragmentActivity() {
                 vaultItem != null -> vm.dismissVaultPrompt()
                 showPwdModal -> vm.showPasswordModal.value = false
                 showSettings -> vm.showSettingsModal.value = false
+                showAppDrawer -> vm.showAppDrawer.value = false
                 isWorkspaceOpen -> {
                     val activeWv = activeWindowId?.let { vm.webViewPool[it] }
                     if (!splitMode && activeWv != null) {
@@ -291,7 +410,7 @@ class MainActivity : FragmentActivity() {
                     }
                 }
                 navStack.isNotEmpty() -> vm.exitCategory()
-                !settings.systemLauncherEnabled -> {
+                !SystemBarsUtils.isDefaultLauncher(this@MainActivity) -> {
                     val now = System.currentTimeMillis()
                     if (now - lastBackTapTime < 2000L) {
                         vm.flushAllOpenBlocks()
@@ -317,10 +436,10 @@ class MainActivity : FragmentActivity() {
                     navStack = navStack,
                     openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
                     passwordHash = passwordHash,
-                    storageSizeLabel = storageSizeLabel
+                    storageSizeLabel = storageSizeLabel,
+                    widgetViewFactory = { item -> getOrCreateWidgetView(item) }
                 )
 
-                // Всплывающее окно открытой папки с анимацией из нажатой иконки
                 if (navStack.isNotEmpty()) {
                     FolderPopupOverlay(
                         vm = vm,
@@ -332,6 +451,18 @@ class MainActivity : FragmentActivity() {
                         openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
                         originInRoot = folderOrigin,
                         isClosing = isFolderClosing
+                    )
+                }
+
+                if (showAppDrawer) {
+                    AppDrawerOverlay(
+                        vm = vm,
+                        settings = settings,
+                        tokens = tokens,
+                        apps = installedApps,
+                        isLoading = appsLoading,
+                        targetParentId = navStack.lastOrNull(),
+                        onDismiss = { vm.showAppDrawer.value = false }
                     )
                 }
 
@@ -360,7 +491,13 @@ class MainActivity : FragmentActivity() {
                         tokens = tokens,
                         allItems = allItems,
                         storageSizeLabel = storageSizeLabel,
+                        pickedDrawerIconUrl = pickedDrawerIconUrl,
+                        onClearPickedDrawerIcon = { pickedDrawerIconUrl = null },
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
+                        onPickDrawerIconPhoto = {
+                            iconPickTarget = "drawer"
+                            iconPhotoPicker.launch("image/*")
+                        },
                         onOpenExportFull = openFullExport
                     )
                 }
@@ -410,6 +547,45 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                if (showAppEditor && editAppId != null) {
+                    AppItemEditorDialog(
+                        vm = vm,
+                        settings = settings,
+                        tokens = tokens,
+                        allItems = allItems,
+                        editAppId = editAppId!!,
+                        pickedIconDataUrl = pickedAppIconUrl,
+                        onClearPickedIcon = { pickedAppIconUrl = null },
+                        onRequestPickPhoto = {
+                            iconPickTarget = "app"
+                            iconPhotoPicker.launch("image/*")
+                        },
+                        onDismiss = { vm.showAppEditor.value = false }
+                    )
+                }
+
+                if (showWidgetPicker) {
+                    WidgetPickerDialog(
+                        tokens = tokens,
+                        widgets = installedWidgets,
+                        isLoading = widgetsLoading,
+                        onSelectWidget = startAddWidget,
+                        onDismiss = { vm.showWidgetPicker.value = false }
+                    )
+                }
+
+                editWidgetId?.let { wItemId ->
+                    allItems.find { it.id == wItemId && it.type == "widget" }?.let { wItem ->
+                        WidgetResizeDialog(
+                            vm = vm,
+                            settings = settings,
+                            tokens = tokens,
+                            item = wItem,
+                            onDismiss = { vm.editingWidgetId.value = null }
+                        )
+                    }
+                }
+
                 if (showAppPicker) {
                     AppPickerDialog(
                         vm = vm,
@@ -421,29 +597,19 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
-                if (showSearch) {
-                    SearchModal(vm = vm, tokens = tokens) { vm.showSearchModal.value = false }
-                }
+                if (showSearch) SearchModal(vm = vm, tokens = tokens) { vm.showSearchModal.value = false }
 
                 if (showTasks) {
                     TaskSwitcherModal(
-                        vm = vm,
-                        tokens = tokens,
-                        openWindows = openWindows,
-                        activeWindowId = activeWindowId,
-                        splitMode = splitMode,
-                        isWorkspaceOpen = isWorkspaceOpen,
-                        allItems = allItems
+                        vm = vm, tokens = tokens, openWindows = openWindows, activeWindowId = activeWindowId,
+                        splitMode = splitMode, isWorkspaceOpen = isWorkspaceOpen, allItems = allItems
                     ) { vm.showTaskSwitcher.value = false }
                 }
 
                 actionSheetId?.let { targetId ->
                     allItems.find { it.id == targetId }?.let { item ->
                         ActionSheetModal(
-                            vm = vm,
-                            tokens = tokens,
-                            item = item,
-                            settings = settings,
+                            vm = vm, tokens = tokens, item = item, settings = settings,
                             isRunning = openWindows.any { it.itemId == item.id },
                             onExportSingleJson = openSingleBlockJson,
                             onExportSingleHtml = { title, htmlCode ->
@@ -464,53 +630,36 @@ class MainActivity : FragmentActivity() {
 
                 exportData?.let { (fname, jsonStr) ->
                     ExportModal(
-                        filename = fname,
-                        jsonContent = jsonStr,
-                        tokens = tokens,
-                        onDownload = saveFileViaSaf,
-                        onCopied = { vm.showToast("JSON скопирован") }
+                        filename = fname, jsonContent = jsonStr, tokens = tokens,
+                        onDownload = saveFileViaSaf, onCopied = { vm.showToast("JSON скопирован") }
                     ) { vm.exportModalData.value = null }
                 }
 
                 if (showImport) {
                     ImportModal(
-                        vm = vm,
-                        tokens = tokens,
-                        pickedFileText = pickedImportText,
+                        vm = vm, tokens = tokens, pickedFileText = pickedImportText,
                         onClearPickedText = { pickedImportText = null },
-                        onRequestPickFile = {
-                            importFilePicker.launch(arrayOf("application/json", "text/html", "text/plain", "*/*"))
-                        }
+                        onRequestPickFile = { importFilePicker.launch(arrayOf("application/json", "text/html", "text/plain", "*/*")) }
                     ) { vm.showImportModal.value = false }
                 }
 
                 if (showErrConsole) {
                     val errs = openWindows.find { it.itemId == activeWindowId }?.errors ?: emptyList()
                     ErrorConsoleModal(
-                        tokens = tokens,
-                        errors = errs,
-                        onClear = {
-                            activeWindowId?.let { vm.clearBlockErrors(it) }
-                            vm.showErrorConsole.value = false
-                        }
+                        tokens = tokens, errors = errs,
+                        onClear = { activeWindowId?.let { vm.clearBlockErrors(it) }; vm.showErrorConsole.value = false }
                     ) { vm.showErrorConsole.value = false }
                 }
 
                 if (showPwdModal) {
-                    PasswordSetupModal(
-                        vm = vm,
-                        settings = settings,
-                        hasPassword = passwordHash.isNotBlank(),
-                        tokens = tokens
-                    ) { vm.showPasswordModal.value = false }
+                    PasswordSetupModal(vm = vm, settings = settings, hasPassword = passwordHash.isNotBlank(), tokens = tokens) {
+                        vm.showPasswordModal.value = false
+                    }
                 }
 
                 vaultItem?.let { lockedTarget ->
                     VaultPromptModal(
-                        vm = vm,
-                        item = lockedTarget,
-                        settings = settings,
-                        tokens = tokens,
+                        vm = vm, item = lockedTarget, settings = settings, tokens = tokens,
                         onRequestBiometric = {
                             SecurityUtils.showBiometricPrompt(
                                 activity = this@MainActivity,
@@ -525,9 +674,7 @@ class MainActivity : FragmentActivity() {
 
                 if (isLockedScreen) {
                     FullLockScreenOverlay(
-                        vm = vm,
-                        settings = settings,
-                        tokens = tokens,
+                        vm = vm, settings = settings, tokens = tokens,
                         onRequestBiometric = {
                             SecurityUtils.showBiometricPrompt(
                                 activity = this@MainActivity,
@@ -543,9 +690,7 @@ class MainActivity : FragmentActivity() {
                 ToastOverlay(
                     message = toastMsg,
                     tokens = tokens,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 26.dp)
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 26.dp)
                 )
             }
         }

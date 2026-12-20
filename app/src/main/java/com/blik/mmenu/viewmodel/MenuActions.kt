@@ -362,7 +362,12 @@ fun MenuViewModel.deleteItemById(itemId: String) {
     } else {
         setOf(item.id)
     }
-    toRemove.forEach { closeBlockWindow(it, silent = true) }
+    toRemove.forEach { id ->
+        closeBlockWindow(id, silent = true)
+        _items.value.find { it.id == id && it.type == "widget" && it.appWidgetId > 0 }?.let { w ->
+            onDeleteWidgetHostId?.invoke(w.appWidgetId)
+        }
+    }
     _items.value = _items.value.filterNot { toRemove.contains(it.id) }
     _navStack.value = _navStack.value.filterNot { toRemove.contains(it) }
     if (toRemove.contains(manageParentId.value)) {
@@ -602,4 +607,94 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
             }
         }
     }
+}
+
+fun MenuViewModel.saveAndroidAppItem(
+    itemId: String,
+    title: String,
+    parentId: String?,
+    icon: String,
+    pinned: Boolean,
+    locked: Boolean
+) {
+    val existing = _items.value.find { it.id == itemId && it.type == "app" } ?: return
+    if (locked && _passwordHash.value.isBlank()) {
+        showToast("Для замка задайте пароль/PIN в Настройках")
+    }
+    val updated = existing.copy(
+        title = title.trim().ifBlank { existing.title },
+        parentId = parentId,
+        icon = icon,
+        locked = locked
+    )
+    _items.value = _items.value.map { if (it.id == itemId) updated else it }
+    val curPins = _settings.value.pinnedIds
+    if (pinned && !curPins.contains(itemId)) {
+        updateSettings(true) { it.copy(pinnedIds = it.pinnedIds + itemId) }
+    } else if (!pinned && curPins.contains(itemId)) {
+        updateSettings(true) { it.copy(pinnedIds = it.pinnedIds.filterNot { id -> id == itemId }) }
+    }
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
+    showToast("Ярлык обновлён")
+}
+
+fun MenuViewModel.addSpecialShortcut(type: String, title: String, defaultVec: String, parentId: String?) {
+    val (px, py) = findFreeDesktopSlot(parentId)
+    val item = MenuItem(
+        id = "${type}_${System.currentTimeMillis()}",
+        type = type,
+        parentId = parentId,
+        title = title,
+        icon = defaultVec,
+        visible = true,
+        posX = px,
+        posY = py,
+        sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
+    )
+    _items.value = _items.value + item
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(item)
+        refreshStorageStats()
+    }
+    showToast("Добавлено: $title")
+}
+
+fun MenuViewModel.addWidgetItem(appWidgetId: Int, label: String, spanCols: Int, spanRows: Int) {
+    val cols = _settings.value.desktopCols.coerceIn(2, 12)
+    val rows = _settings.value.desktopRows.coerceIn(3, 16)
+    val sCols = spanCols.coerceIn(1, cols)
+    val sRows = spanRows.coerceIn(1, rows)
+    val (px, py) = findFreeDesktopSlot(null)
+    val item = MenuItem(
+        id = "wgt_${appWidgetId}_${System.currentTimeMillis()}",
+        type = "widget",
+        parentId = null,
+        title = label,
+        appWidgetId = appWidgetId,
+        spanCols = sCols,
+        spanRows = sRows,
+        visible = true,
+        posX = px,
+        posY = py,
+        sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
+    )
+    _items.value = _items.value + item
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(item)
+        refreshStorageStats()
+    }
+    showToast("Виджет добавлен: $label")
+}
+
+fun MenuViewModel.updateWidgetSpan(itemId: String, spanCols: Int, spanRows: Int) {
+    val cols = _settings.value.desktopCols.coerceIn(2, 12)
+    val rows = _settings.value.desktopRows.coerceIn(3, 16)
+    var updated: MenuItem? = null
+    _items.value = _items.value.map {
+        if (it.id == itemId && it.type == "widget") {
+            updated = it.copy(spanCols = spanCols.coerceIn(1, cols), spanRows = spanRows.coerceIn(1, rows))
+            updated!!
+        } else it
+    }
+    updated?.let { item -> viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) } }
 }

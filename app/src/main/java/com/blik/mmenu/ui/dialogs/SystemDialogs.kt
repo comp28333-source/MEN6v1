@@ -262,7 +262,18 @@ fun ActionSheetModal(
                 }
             }
 
-            if (isApp) {
+            if (item.type == "widget") {
+                SheetActionBtn("📐 Изменить размер (Ш×В)", tokens) {
+                    onDismiss()
+                    vm.editingWidgetId.value = item.id
+                }
+            } else if (isApp) {
+                SheetActionBtn("✎ Иконка, название и настройки", tokens) {
+                    onDismiss()
+                    vm.editingAppId.value = item.id
+                    vm.showAppEditor.value = true
+                }
+            } else if (item.type == "settings" || item.type == "drawer") {
                 SheetActionBtn("✎ Переименовать ярлык", tokens) {
                     renameDraft = item.title
                     showRenameApp = true

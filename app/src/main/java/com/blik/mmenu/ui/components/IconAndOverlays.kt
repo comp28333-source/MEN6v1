@@ -5,12 +5,12 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,10 +26,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -38,14 +38,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.blik.mmenu.model.AppPresets
 import com.blik.mmenu.model.MenuItem
+import com.blik.mmenu.model.MenuSettings
 import com.blik.mmenu.ui.theme.NeuThemeTokens
-import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
 import com.blik.mmenu.ui.theme.parseHexColor
 import com.blik.mmenu.util.AppLauncherUtils
 import com.blik.mmenu.util.DeviceStatsUtils
 import com.blik.mmenu.util.ImageAndFileUtils
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -119,91 +121,77 @@ fun MenuItemIconBox(
     val corner = (tokens.radiusDp * 1.15f).coerceAtLeast(8.dp)
     val trimmed = iconRaw.trim()
 
-    Box(
-        modifier = modifier.size(size),
-        contentAlignment = Alignment.Center
-    ) {
+    Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         when {
             trimmed.startsWith("data:image/") -> {
-                val bmp = remember(trimmed) { ImageAndFileUtils.decodeBase64ToImageBitmap(trimmed) }
+                val bmp by produceState<ImageBitmap?>(initialValue = null, trimmed) {
+                    value = withContext(Dispatchers.IO) { ImageAndFileUtils.decodeBase64ToImageBitmap(trimmed) }
+                }
                 if (bmp != null) {
                     Image(
-                        bitmap = bmp,
+                        bitmap = bmp!!,
                         contentDescription = null,
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(corner))
                     )
                 } else {
-                    DefaultTileIcon(itemType == "category", size, corner, tokens)
+                    DefaultTileIcon(itemType, size, corner, tokens)
                 }
             }
             trimmed.startsWith("vec:") || trimmed.startsWith("<svg", ignoreCase = true) -> {
                 val svgPair = remember(trimmed, tokens.accent) { resolveSvgInfo(trimmed, tokens.accent) }
                 if (svgPair != null) {
                     Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .neuRaised(tokens, cornerRadius = corner, depthScale = 0.6f),
+                        modifier = Modifier.fillMaxSize().neuRaised(tokens, cornerRadius = corner, depthScale = 0.6f),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(
-                            imageVector = svgPair.first,
-                            contentDescription = null,
-                            tint = svgPair.second,
-                            modifier = Modifier.size(size * 0.56f)
-                        )
+                        Icon(svgPair.first, null, tint = svgPair.second, modifier = Modifier.size(size * 0.56f))
                     }
                 } else {
-                    DefaultTileIcon(itemType == "category", size, corner, tokens)
+                    DefaultTileIcon(itemType, size, corner, tokens)
                 }
             }
             trimmed.isNotEmpty() -> {
                 Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .neuRaised(tokens, cornerRadius = corner, depthScale = 0.6f),
+                    modifier = Modifier.fillMaxSize().neuRaised(tokens, cornerRadius = corner, depthScale = 0.6f),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = trimmed,
-                        fontSize = (size.value * 0.52f).sp,
-                        textAlign = TextAlign.Center,
-                        maxLines = 1
-                    )
+                    Text(trimmed, fontSize = (size.value * 0.52f).sp, textAlign = TextAlign.Center, maxLines = 1)
                 }
             }
             itemType == "app" && packageName.isNotBlank() -> {
-                val appBmp = remember(packageName) {
-                    AppLauncherUtils.getAppIconBitmap(context, packageName)
+                val appBmp by produceState<ImageBitmap?>(initialValue = null, packageName) {
+                    value = withContext(Dispatchers.IO) { AppLauncherUtils.getAppIconBitmap(context, packageName) }
                 }
                 if (appBmp != null) {
                     Image(
-                        bitmap = appBmp,
+                        bitmap = appBmp!!,
                         contentDescription = null,
                         contentScale = ContentScale.Fit,
                         modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(corner))
                     )
                 } else {
-                    DefaultTileIcon(false, size, corner, tokens)
+                    DefaultTileIcon(itemType, size, corner, tokens)
                 }
             }
-            else -> {
-                DefaultTileIcon(itemType == "category", size, corner, tokens)
-            }
+            else -> DefaultTileIcon(itemType, size, corner, tokens)
         }
     }
 }
 
 @Composable
-private fun DefaultTileIcon(isCategory: Boolean, size: Dp, corner: Dp, tokens: NeuThemeTokens) {
+private fun DefaultTileIcon(itemType: String, size: Dp, corner: Dp, tokens: NeuThemeTokens) {
     val bgBrush = Brush.linearGradient(
-        colors = listOf(
-            tokens.surfaceAlt.copy(alpha = 0.95f),
-            tokens.surface
-        ),
+        colors = listOf(tokens.surfaceAlt.copy(alpha = 0.95f), tokens.surface),
         start = Offset.Zero,
         end = Offset(100f, 100f)
     )
+    val vec = when (itemType) {
+        "category" -> Icons.Rounded.Folder
+        "settings" -> Icons.Rounded.Settings
+        "drawer" -> Icons.Rounded.Apps
+        else -> Icons.Rounded.GridView
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -211,12 +199,7 @@ private fun DefaultTileIcon(isCategory: Boolean, size: Dp, corner: Dp, tokens: N
             .background(bgBrush, RoundedCornerShape(corner)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = if (isCategory) Icons.Rounded.Folder else Icons.Rounded.GridView,
-            contentDescription = null,
-            tint = tokens.accent,
-            modifier = Modifier.size(size * 0.54f)
-        )
+        Icon(vec, null, tint = tokens.accent, modifier = Modifier.size(size * 0.54f))
     }
 }
 
@@ -227,22 +210,17 @@ fun NeuCircleIconButton(
     tokens: NeuThemeTokens,
     tint: Color = tokens.text,
     badgeDotColor: Color? = null,
-    size: Dp = 38.dp,
+    size: Dp = 36.dp,
     onClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
             .size(size)
-            .neuRaised(tokens, cornerRadius = size / 2, depthScale = 0.75f)
+            .neuRaised(tokens, cornerRadius = size / 2, depthScale = 0.72f)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint,
-            modifier = Modifier.size(size * 0.48f)
-        )
+        Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(size * 0.5f))
         if (badgeDotColor != null) {
             Box(
                 modifier = Modifier
@@ -292,6 +270,7 @@ fun NeuActionPill(
 
 @Composable
 fun OsStatusBar(
+    settings: MenuSettings,
     tokens: NeuThemeTokens,
     openWindowCount: Int,
     storageSizeLabel: String,
@@ -318,45 +297,38 @@ fun OsStatusBar(
         }
     }
 
+    val barAlpha = if (settings.statusBarStyle == "transparent") 0f else (settings.statusBarOpacity.coerceIn(0, 100) / 100f)
+    val corner = if (settings.statusBarStyle == "bar") tokens.radiusDp * 0.7f else 999.dp
+    val fs = settings.statusBarFontSize.coerceIn(10, 16)
+    val surfColor = tokens.surface.copy(alpha = barAlpha)
+
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .neuRaised(tokens, cornerRadius = 999.dp, depthScale = 0.65f)
+            .neuRaised(tokens, cornerRadius = corner, depthScale = 0.6f, surfaceColor = surfColor)
             .padding(horizontal = 14.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(if (isOnline) tokens.success else tokens.danger)
-            )
-            Text(
-                text = clockText,
-                color = tokens.text,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = tokens.fontFamily
-            )
-            Text(
-                text = dateText,
-                color = tokens.textMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.fontFamily
-            )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (settings.statusBarShowNet) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (isOnline) tokens.success else tokens.danger)
+                )
+            }
+            if (settings.statusBarShowClock) {
+                Text(clockText, color = tokens.text, fontSize = fs.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
+            }
+            if (settings.statusBarShowDate) {
+                Text(dateText, color = tokens.textMuted, fontSize = (fs - 1).sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
+            }
         }
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            if (openWindowCount > 0) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (settings.statusBarShowTasks && openWindowCount > 0) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
@@ -365,28 +337,17 @@ fun OsStatusBar(
                         .clickable(onClick = onTasksClick)
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text(
-                        text = "⧉ $openWindowCount",
-                        color = tokens.accent,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("⧉ $openWindowCount", color = tokens.accent, fontSize = (fs - 1).sp, fontWeight = FontWeight.Bold)
                 }
             }
-            Text(
-                text = "⚡$batteryPct%",
-                color = if (batteryPct <= 15) tokens.danger else tokens.textMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                text = storageSizeLabel,
-                color = tokens.textMuted,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            if (settings.statusBarShowBattery) {
+                Text("⚡$batteryPct%", color = if (batteryPct <= 15) tokens.danger else tokens.textMuted, fontSize = (fs - 1).sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (settings.statusBarShowStorage) {
+                Text(storageSizeLabel, color = tokens.textMuted, fontSize = (fs - 1).sp, fontWeight = FontWeight.SemiBold)
+            }
             if (hasPassword) {
-                Text(text = "🔒", fontSize = 11.sp)
+                Text("🔒", fontSize = (fs - 1).sp)
             }
         }
     }
@@ -394,53 +355,86 @@ fun OsStatusBar(
 
 @Composable
 fun OsDockBar(
+    settings: MenuSettings,
     pinnedItems: List<MenuItem>,
     runningExtraItems: List<MenuItem>,
     openWindowIds: Set<String>,
     tokens: NeuThemeTokens,
     onItemClick: (MenuItem) -> Unit,
     onItemLongClick: (MenuItem) -> Unit,
+    onOpenAppDrawer: () -> Unit,
     onTasksClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    if (pinnedItems.isEmpty() && runningExtraItems.isEmpty()) return
+    val showExtra = settings.dockShowRunning
+    val effectiveRunning = if (showExtra) runningExtraItems else emptyList()
+    val hasContent = pinnedItems.isNotEmpty() || effectiveRunning.isNotEmpty() ||
+        settings.appDrawerDockBtn || (settings.dockShowTasksBtn && openWindowIds.isNotEmpty())
+    if (!hasContent) return
+
+    val dockAlpha = if (settings.dockStyle == "transparent") 0f else (settings.dockOpacity.coerceIn(0, 100) / 100f)
+    val dockCorner = if (settings.dockStyle == "bar") tokens.radiusDp * 0.85f else tokens.radiusDp * 1.4f
+    val btnSize = settings.dockIconSize.coerceIn(32, 64).dp
+    val iconInnerSize = (settings.dockIconSize * 0.74f).dp
+    val surfColor = tokens.surface.copy(alpha = dockAlpha)
 
     Row(
         modifier = modifier
-            .neuRaised(tokens, cornerRadius = tokens.radiusDp * 1.35f, depthScale = 0.8f)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            .neuRaised(tokens, cornerRadius = dockCorner, depthScale = 0.78f, surfaceColor = surfColor)
+            .padding(horizontal = 10.dp, vertical = 7.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically
     ) {
         pinnedItems.forEach { item ->
             DockTileButton(
                 item = item,
+                btnSize = btnSize,
+                iconInnerSize = iconInnerSize,
+                dockAlpha = dockAlpha,
                 isRunning = openWindowIds.contains(item.id),
                 tokens = tokens,
-                onClick = { onItemClick(item) }
+                onClick = { onItemClick(item) },
+                onLongClick = { onItemLongClick(item) }
             )
         }
-        if (pinnedItems.isNotEmpty() && runningExtraItems.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .width(1.dp)
-                    .height(28.dp)
-                    .background(tokens.borderColor)
-            )
+        if (pinnedItems.isNotEmpty() && effectiveRunning.isNotEmpty()) {
+            Box(modifier = Modifier.width(1.dp).height(btnSize * 0.6f).background(tokens.borderColor))
         }
-        runningExtraItems.forEach { item ->
+        effectiveRunning.forEach { item ->
             DockTileButton(
                 item = item,
+                btnSize = btnSize,
+                iconInnerSize = iconInnerSize,
+                dockAlpha = dockAlpha,
                 isRunning = true,
                 tokens = tokens,
-                onClick = { onItemClick(item) }
+                onClick = { onItemClick(item) },
+                onLongClick = { onItemLongClick(item) }
             )
         }
-        if (openWindowIds.isNotEmpty()) {
+        if (settings.appDrawerDockBtn) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
-                    .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.65f)
+                    .size(btnSize)
+                    .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.6f, surfaceColor = surfColor)
+                    .clickable(onClick = onOpenAppDrawer)
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                MenuItemIconBox(
+                    iconRaw = settings.appDrawerIcon,
+                    itemType = "drawer",
+                    packageName = "",
+                    size = iconInnerSize,
+                    tokens = tokens
+                )
+            }
+        }
+        if (settings.dockShowTasksBtn && openWindowIds.isNotEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(btnSize)
+                    .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.6f, surfaceColor = surfColor)
                     .clickable(onClick = onTasksClick),
                 contentAlignment = Alignment.Center
             ) {
@@ -450,28 +444,28 @@ fun OsDockBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun DockTileButton(
     item: MenuItem,
+    btnSize: Dp,
+    iconInnerSize: Dp,
+    dockAlpha: Float,
     isRunning: Boolean,
     tokens: NeuThemeTokens,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
 ) {
+    val tileSurf = tokens.surface.copy(alpha = if (dockAlpha <= 0.05f) 0f else dockAlpha)
     Box(
         modifier = Modifier
-            .size(46.dp)
-            .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.65f)
-            .clickable(onClick = onClick)
-            .padding(5.dp),
+            .size(btnSize)
+            .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.6f, surfaceColor = tileSurf)
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .padding(4.dp),
         contentAlignment = Alignment.Center
     ) {
-        MenuItemIconBox(
-            iconRaw = item.icon,
-            itemType = item.type,
-            packageName = item.packageName,
-            size = 34.dp,
-            tokens = tokens
-        )
+        MenuItemIconBox(item.icon, item.type, item.packageName, iconInnerSize, tokens)
         if (item.badge.isNotBlank()) {
             Box(
                 modifier = Modifier
@@ -512,14 +506,7 @@ fun ToastOverlay(message: String?, tokens: NeuThemeTokens, modifier: Modifier = 
                 .neuRaised(tokens, cornerRadius = 999.dp, depthScale = 0.8f, surfaceColor = tokens.surfaceAlt)
                 .padding(horizontal = 18.dp, vertical = 10.dp)
         ) {
-            Text(
-                text = message ?: "",
-                color = tokens.text,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = tokens.fontFamily,
-                textAlign = TextAlign.Center
-            )
+            Text(message ?: "", color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily, textAlign = TextAlign.Center)
         }
     }
 }
@@ -529,10 +516,10 @@ fun WatermarkBlik(tokens: NeuThemeTokens, modifier: Modifier = Modifier) {
     Text(
         text = "БЛiК",
         color = tokens.textMuted,
-        fontSize = 14.sp,
+        fontSize = 13.sp,
         fontWeight = FontWeight.ExtraBold,
         letterSpacing = 2.5.sp,
         fontFamily = tokens.fontFamily,
-        modifier = modifier.alpha(0.42f)
+        modifier = modifier.alpha(0.38f)
     )
 }

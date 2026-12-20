@@ -159,12 +159,19 @@ fun hslToRgb(h: Int, s: Int, l: Int): Triple<Int, Int, Int> {
 fun resolveThemeTokens(eff: EffectiveSettings): NeuThemeTokens {
     val base = eff.base
     val palette = AppPresets.THEMES[eff.theme] ?: AppPresets.THEMES["dark"]!!
-    val bg = parseHexColor(palette.bgHex)
-    val baseSurface = parseHexColor(palette.surfaceHex)
-    val baseSurfaceAlt = parseHexColor(palette.surfaceAltHex)
+    val useCustom = base.customThemeColors
+    val bgHexFinal = if (useCustom) base.customBgColor else palette.bgHex
+    val surfHexFinal = if (useCustom) base.customSurfaceColor else palette.surfaceHex
+    val surfAltHexFinal = if (useCustom) base.customSurfaceAltColor else palette.surfaceAltHex
+    val textHexFinal = if (useCustom) base.customTextColor else palette.textHex
+    val mutedHexFinal = if (useCustom) base.customTextMutedColor else palette.textMutedHex
+
+    val bg = parseHexColor(bgHexFinal, parseHexColor(palette.bgHex))
+    val baseSurface = parseHexColor(surfHexFinal, parseHexColor(palette.surfaceHex))
+    val baseSurfaceAlt = parseHexColor(surfAltHexFinal, parseHexColor(palette.surfaceAltHex))
     val inputBg = parseHexColor(palette.inputBgHex)
-    val text = parseHexColor(palette.textHex)
-    val textMuted = parseHexColor(palette.textMutedHex)
+    val text = parseHexColor(textHexFinal, parseHexColor(palette.textHex))
+    val textMuted = parseHexColor(mutedHexFinal, parseHexColor(palette.textMutedHex))
     val accent = parseHexColor(eff.accent, Color(0xFF007AFF))
 
     val (ar, ag, ab) = hexToRgb(eff.accent)
@@ -172,7 +179,7 @@ fun resolveThemeTokens(eff: EffectiveSettings): NeuThemeTokens {
     val accentContrast = if (luma >= 155) Color(0xFF111827) else Color.White
     val accentContrastHex = if (luma >= 155) "#111827" else "#FFFFFF"
 
-    val glassPct = base.glassOpacity.coerceIn(40, 100)
+    val glassPct = base.glassOpacity.coerceIn(0, 100)
     val glassAlpha = glassPct / 100f
     val surface = if (glassPct < 100) baseSurface.copy(alpha = glassAlpha) else baseSurface
     val surfaceAlt = if (glassPct < 100) baseSurfaceAlt.copy(alpha = glassAlpha) else baseSurfaceAlt
@@ -312,20 +319,21 @@ fun Modifier.neuRaised(
         drawIntoCanvas { canvas ->
             val nc = canvas.nativeCanvas
 
-            if (depthPx > 0.5f && tokens.lightShadow.alpha > 0.01f) {
+            val surfAlphaScale = surfaceColor.alpha.coerceIn(0f, 1f)
+            if (depthPx > 0.5f && surfAlphaScale > 0.05f && tokens.lightShadow.alpha > 0.01f) {
                 val lp = android.graphics.Paint().apply {
                     isAntiAlias = true
-                    color = tokens.lightShadow.toArgb()
+                    color = tokens.lightShadow.copy(alpha = tokens.lightShadow.alpha * surfAlphaScale).toArgb()
                     maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
                 }
                 val offset = -depthPx * 0.72f
                 nc.drawRoundRect(offset, offset, size.width + offset, size.height + offset, radiusPx, radiusPx, lp)
             }
 
-            if (depthPx > 0.5f && tokens.darkShadow.alpha > 0.01f) {
+            if (depthPx > 0.5f && surfAlphaScale > 0.05f && tokens.darkShadow.alpha > 0.01f) {
                 val dpPaint = android.graphics.Paint().apply {
                     isAntiAlias = true
-                    color = tokens.darkShadow.toArgb()
+                    color = tokens.darkShadow.copy(alpha = tokens.darkShadow.alpha * surfAlphaScale).toArgb()
                     maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
                 }
                 val offset = depthPx * 0.82f
@@ -345,7 +353,7 @@ fun Modifier.neuRaised(
     }
     .clip(RoundedCornerShape(cornerRadius))
     .background(surfaceColor)
-    .border(1.dp, customBorder ?: tokens.borderColor, RoundedCornerShape(cornerRadius))
+    .then(if (surfaceColor.alpha <= 0.02f && tokens.neonColor == null && customBorder == null) Modifier else Modifier.border(1.dp, customBorder ?: tokens.borderColor, RoundedCornerShape(cornerRadius)))
 
 fun Modifier.neuInset(
     tokens: NeuThemeTokens,

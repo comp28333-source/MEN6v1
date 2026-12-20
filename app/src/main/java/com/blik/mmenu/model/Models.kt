@@ -6,6 +6,12 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class MenuSettings(
     val theme: String = "dark",
+    val customThemeColors: Boolean = false,
+    val customBgColor: String = "#181C23",
+    val customSurfaceColor: String = "#202630",
+    val customSurfaceAltColor: String = "#262D39",
+    val customTextColor: String = "#EEF2F7",
+    val customTextMutedColor: String = "#8D99AB",
     val neonPreset: String = "none",
     val neonHue: Int = 205,
     val neonStrength: Int = 100,
@@ -13,21 +19,58 @@ data class MenuSettings(
     val wallpaperImage: String = "",
     val wallpaperDim: Int = 0,
     val glassOpacity: Int = 100,
+    val folderOpacity: Int = 92,
+
+    // Верхний статус-бар
     val showStatusBar: Boolean = true,
+    val statusBarOpacity: Int = 90,
+    val statusBarStyle: String = "pill", // "pill" | "bar" | "transparent"
+    val statusBarFontSize: Int = 12,
+    val statusBarShowClock: Boolean = true,
+    val statusBarShowDate: Boolean = true,
+    val statusBarShowNet: Boolean = true,
+    val statusBarShowBattery: Boolean = true,
+    val statusBarShowStorage: Boolean = true,
+    val statusBarShowTasks: Boolean = true,
+
+    // Нижний док
     val showDock: Boolean = true,
+    val dockOpacity: Int = 90,
+    val dockStyle: String = "pill", // "pill" | "bar" | "transparent"
+    val dockIconSize: Int = 44,
+    val dockShowRunning: Boolean = true,
+    val dockShowTasksBtn: Boolean = true,
     val pinnedIds: List<String> = emptyList(),
+
+    // Кнопки в правом верхнем углу
+    val showSearchBtn: Boolean = true,
+    val showLockBtn: Boolean = false,
+    val showThemeBtn: Boolean = true,
+    val showSettingsBtn: Boolean = true,
+
+    // Шторка всех Android-приложений
+    val appDrawerSwipeUp: Boolean = true,
+    val appDrawerDockBtn: Boolean = true,
+    val appDrawerIcon: String = "",
+    val appDrawerCols: Int = 4,
+    val appDrawerIconSize: Int = 56,
+
+    // Защита и ориентация
     val lockMode: String = "password",
     val autoLockMode: String = "0",
     val biometricEnabled: Boolean = false,
     val flagSecure: Boolean = false,
     val systemLauncherEnabled: Boolean = false,
+    val screenOrientation: String = "auto", // "auto" | "portrait" | "landscape"
+
+    // Рабочий стол и папки
     val menuStyle: String = "free",
     val categoryStyle: String = "icons",
     val snapToGrid: Boolean = true,
     val desktopCols: Int = 5,
     val desktopRows: Int = 7,
     val folderCols: Int = 3,
-    val folderAnimMs: Int = 240,
+    val folderAnimMs: Int = 220,
     val iconSize: Int = 60,
     val iconCols: String = "auto",
     val iconGapX: Int = 10,
@@ -64,12 +107,15 @@ data class CategorySettings(
 @Serializable
 data class MenuItem(
     val id: String,
-    val type: String = "block",
+    val type: String = "block", // "category" | "block" | "app" | "widget" | "settings" | "drawer"
     val parentId: String? = null,
     val title: String = "",
     val icon: String = "",
     val code: String = "",
     val packageName: String = "",
+    val appWidgetId: Int = -1,
+    val spanCols: Int = 4,
+    val spanRows: Int = 2,
     val visible: Boolean = true,
     val adaptTheme: Boolean = true,
     val fullscreen: Boolean = false,
@@ -157,6 +203,15 @@ data class InstalledAppInfo(
     val label: String
 )
 
+data class WidgetProviderItem(
+    val providerPackage: String,
+    val providerClass: String,
+    val label: String,
+    val appLabel: String,
+    val minCols: Int,
+    val minRows: Int
+)
+
 data class OpenWindowState(
     val itemId: String,
     val title: String,
@@ -235,7 +290,7 @@ object AppPresets {
   <div style="display:flex; gap:8px; flex-wrap:wrap;">
     <button onclick="setBadgeCount(1)">+ Бейдж</button>
     <button onclick="setBadgeCount(0)">Сбросить</button>
-    <button onclick="BlockState.notify('mMenu6', 'Напоминание из блока!')">🔔 Уведомление</button>
+    <button onclick="BlockState.notify('blLauncher', 'Напоминание из блока!')">🔔 Уведомление</button>
   </div>
 </div>
 <script>

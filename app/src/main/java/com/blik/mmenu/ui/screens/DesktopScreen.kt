@@ -1,5 +1,7 @@
 package com.blik.mmenu.ui.screens
 
+import android.view.View
+import android.view.ViewGroup
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -7,6 +9,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -16,9 +19,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
@@ -30,10 +30,8 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -41,13 +39,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.zIndex
 import com.blik.mmenu.model.EffectiveSettings
 import com.blik.mmenu.model.MenuItem
@@ -74,16 +72,14 @@ fun DesktopScreen(
     navStack: List<String>,
     openWindowIds: Set<String>,
     passwordHash: String,
-    storageSizeLabel: String
+    storageSizeLabel: String,
+    widgetViewFactory: (MenuItem) -> View?
 ) {
     val context = LocalContext.current
-    // Рабочий стол всегда отображает корень (папки открываются всплывающим окном поверх!)
     val rootItems = remember(allItems) {
         allItems.filter { it.visible && it.parentId == null }
     }
 
-    var isEditingTitle by remember { mutableStateOf(false) }
-    var inlineTitleDraft by remember { mutableStateOf("") }
     var showQuickAddBar by remember { mutableStateOf(false) }
     var draggingItemId by remember { mutableStateOf<String?>(null) }
 
@@ -95,14 +91,17 @@ fun DesktopScreen(
         openWindowIds.filterNot { pinnedSet.contains(it) }.mapNotNull { id -> allItems.find { it.id == id } }
     }
 
+    val anyTopBtnVisible = settings.showSearchBtn || settings.showLockBtn || settings.showThemeBtn || settings.showSettingsBtn
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         if (settings.showStatusBar) {
             OsStatusBar(
+                settings = settings,
                 tokens = tokens,
                 openWindowCount = openWindowIds.size,
                 storageSizeLabel = storageSizeLabel,
@@ -111,106 +110,44 @@ fun DesktopScreen(
             )
         }
 
-        // Верхняя панель: заголовок слева + Поиск/Ключ/Темы/Настройки в правом верхнем углу
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 2.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        // Верхняя правая панель кнопок (БЕЗ заголовка главного меню, каждая кнопка включается/отключается в настройках)
+        if (anyTopBtnVisible) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.End
             ) {
-                if (isEditingTitle) {
-                    BasicTextField(
-                        value = inlineTitleDraft,
-                        onValueChange = { inlineTitleDraft = it },
-                        singleLine = true,
-                        textStyle = TextStyle(
-                            color = tokens.text,
-                            fontSize = (tokens.fontSizeSp * 1.02f).sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = tokens.fontFamily,
-                            letterSpacing = tokens.letterSpacingSp.sp
-                        ),
-                        cursorBrush = SolidColor(tokens.accent),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = {
-                            vm.updateSettings(true) { it.copy(menuTitle = inlineTitleDraft.trim().ifBlank { "МЕНЮ" }) }
-                            isEditingTitle = false
-                        }),
-                        modifier = Modifier
-                            .weight(1f)
-                            .neuInset(tokens)
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
-                    )
-                    NeuCircleIconButton(
-                        icon = Icons.Rounded.Check,
-                        contentDescription = "Сохранить",
-                        tokens = tokens,
-                        tint = tokens.success,
-                        size = 32.dp
-                    ) {
-                        vm.updateSettings(true) { it.copy(menuTitle = inlineTitleDraft.trim().ifBlank { "МЕНЮ" }) }
-                        isEditingTitle = false
-                    }
-                } else {
-                    val rawTitle = settings.menuTitle.ifBlank { "МЕНЮ" }
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier.clickable {
-                            inlineTitleDraft = rawTitle
-                            isEditingTitle = true
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    if (settings.showSearchBtn) {
+                        NeuCircleIconButton(Icons.Rounded.Search, "Поиск", tokens) {
+                            vm.showSearchModal.value = true
                         }
-                    ) {
-                        Text(
-                            text = tokens.formatText(rawTitle),
-                            color = tokens.text,
-                            fontSize = (tokens.fontSizeSp * 1.05f).sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = tokens.fontFamily,
-                            letterSpacing = (tokens.letterSpacingSp + 0.5f).sp,
-                            style = TextStyle(shadow = tokens.textShadow),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-                        Icon(
-                            imageVector = Icons.Rounded.Edit,
-                            contentDescription = "Переименовать",
-                            tint = tokens.textMuted.copy(alpha = 0.65f),
-                            modifier = Modifier.size(14.dp)
-                        )
                     }
-                }
-            }
-
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
-            ) {
-                NeuCircleIconButton(Icons.Rounded.Search, "Поиск", tokens) {
-                    vm.showSearchModal.value = true
-                }
-                NeuCircleIconButton(
-                    icon = Icons.Rounded.Key,
-                    contentDescription = "Защита паролем",
-                    tokens = tokens,
-                    tint = Color(0xFFEAB308),
-                    badgeDotColor = if (passwordHash.isNotBlank()) tokens.success else null
-                ) { vm.showPasswordModal.value = true }
-                NeuCircleIconButton(
-                    icon = if (tokens.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                    contentDescription = "Переключить тему",
-                    tokens = tokens
-                ) { vm.cycleTheme() }
-                NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens) {
-                    vm.manageParentId.value = navStack.lastOrNull()
-                    vm.showSettingsModal.value = true
+                    if (settings.showLockBtn) {
+                        NeuCircleIconButton(
+                            icon = Icons.Rounded.Key,
+                            contentDescription = "Защита паролем",
+                            tokens = tokens,
+                            tint = Color(0xFFEAB308),
+                            badgeDotColor = if (passwordHash.isNotBlank()) tokens.success else null
+                        ) { vm.showPasswordModal.value = true }
+                    }
+                    if (settings.showThemeBtn) {
+                        NeuCircleIconButton(
+                            icon = if (tokens.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                            contentDescription = "Переключить тему",
+                            tokens = tokens
+                        ) { vm.cycleTheme() }
+                    }
+                    if (settings.showSettingsBtn) {
+                        NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens) {
+                            vm.manageParentId.value = navStack.lastOrNull()
+                            vm.showSettingsModal.value = true
+                        }
+                    }
                 }
             }
         }
@@ -221,7 +158,7 @@ fun DesktopScreen(
                     .fillMaxWidth()
                     .neuRaised(tokens, depthScale = 0.75f)
                     .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f)) {
@@ -240,8 +177,17 @@ fun DesktopScreen(
                 NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f)) {
                     showQuickAddBar = false
                     vm.appPickerParentId.value = null
-                    vm.loadInstalledAppsAsync()
+                    if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
                     vm.showAppPicker.value = true
+                }
+                NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f)) {
+                    showQuickAddBar = false
+                    vm.loadInstalledWidgetsAsync()
+                    vm.showWidgetPicker.value = true
+                }
+                NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens, size = 32.dp) {
+                    showQuickAddBar = false
+                    vm.showSettingsModal.value = true
                 }
                 NeuCircleIconButton(Icons.Rounded.Close, "Скрыть", tokens, size = 32.dp) {
                     showQuickAddBar = false
@@ -249,21 +195,30 @@ fun DesktopScreen(
             }
         }
 
-        // Полноэкранный рабочий стол (без рамки!)
+        // Полноэкранный рабочий стол + жест свайпа вверх для шторки Android-приложений
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .pointerInput(settings.appDrawerSwipeUp) {
+                    if (!settings.appDrawerSwipeUp) return@pointerInput
+                    var swipeAccum = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { swipeAccum = 0f },
+                        onVerticalDrag = { _, dragAmount ->
+                            swipeAccum += dragAmount
+                            if (swipeAccum < -95f) {
+                                swipeAccum = 0f
+                                if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
+                                vm.showAppDrawer.value = true
+                            }
+                        }
+                    )
+                }
                 .combinedClickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
-                    onClick = {
-                        if (isEditingTitle) {
-                            vm.updateSettings(true) { it.copy(menuTitle = inlineTitleDraft.trim().ifBlank { "МЕНЮ" }) }
-                            isEditingTitle = false
-                        }
-                        if (showQuickAddBar) showQuickAddBar = false
-                    },
+                    onClick = { if (showQuickAddBar) showQuickAddBar = false },
                     onLongClick = {
                         DeviceStatsUtils.vibrate(context, 18)
                         showQuickAddBar = !showQuickAddBar
@@ -286,15 +241,19 @@ fun DesktopScreen(
                     },
                     onAddApp = {
                         vm.appPickerParentId.value = null
-                        vm.loadInstalledAppsAsync()
+                        if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
                         vm.showAppPicker.value = true
+                    },
+                    onAddWidget = {
+                        vm.loadInstalledWidgetsAsync()
+                        vm.showWidgetPicker.value = true
                     }
                 )
             } else {
                 when (settings.menuStyle) {
                     "list" -> {
                         DesktopListView(
-                            items = rootItems,
+                            items = rootItems.filter { it.type != "widget" },
                             eff = eff,
                             tokens = tokens,
                             openWindowIds = openWindowIds,
@@ -308,7 +267,7 @@ fun DesktopScreen(
                     }
                     "icons" -> {
                         DesktopGridView(
-                            items = rootItems,
+                            items = rootItems.filter { it.type != "widget" },
                             eff = eff,
                             tokens = tokens,
                             openWindowIds = openWindowIds,
@@ -328,6 +287,7 @@ fun DesktopScreen(
                             openWindowIds = openWindowIds,
                             draggingItemId = draggingItemId,
                             isLockedFn = { vm.isItemLocked(it) },
+                            widgetViewFactory = widgetViewFactory,
                             onDraggingChange = { draggingItemId = it },
                             onItemClick = { item, origin -> vm.openItem(item.id, origin) },
                             onItemLongAction = { item ->
@@ -344,38 +304,29 @@ fun DesktopScreen(
                     }
                 }
             }
-
-            if (rootItems.isNotEmpty() && !showQuickAddBar) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(4.dp)
-                        .size(34.dp)
-                        .alpha(0.75f)
-                        .neuRaised(tokens, cornerRadius = 17.dp, depthScale = 0.65f)
-                        .clickable { showQuickAddBar = true },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Rounded.Add, "Добавить", tint = tokens.accent, modifier = Modifier.size(18.dp))
-                }
-            }
         }
 
         Box(modifier = Modifier.fillMaxWidth()) {
             WatermarkBlik(
                 tokens = tokens,
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 4.dp)
+                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp)
             )
-            if (settings.showDock && (pinnedItems.isNotEmpty() || runningExtraItems.isNotEmpty())) {
+            if (settings.showDock) {
                 OsDockBar(
+                    settings = settings,
                     pinnedItems = pinnedItems,
                     runningExtraItems = runningExtraItems,
                     openWindowIds = openWindowIds,
                     tokens = tokens,
                     onItemClick = { vm.openItem(it.id) },
-                    onItemLongClick = { vm.actionSheetItemId.value = it.id },
+                    onItemLongClick = {
+                        DeviceStatsUtils.vibrate(context, 18)
+                        vm.actionSheetItemId.value = it.id
+                    },
+                    onOpenAppDrawer = {
+                        if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
+                        vm.showAppDrawer.value = true
+                    },
                     onTasksClick = { vm.showTaskSwitcher.value = true },
                     modifier = Modifier.align(Alignment.Center)
                 )
@@ -392,6 +343,7 @@ private fun FreeLauncherCanvas(
     openWindowIds: Set<String>,
     draggingItemId: String?,
     isLockedFn: (MenuItem) -> Boolean,
+    widgetViewFactory: (MenuItem) -> View?,
     onDraggingChange: (String?) -> Unit,
     onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongAction: (MenuItem) -> Unit,
@@ -414,16 +366,14 @@ private fun FreeLauncherCanvas(
         val cellWDp = with(density) { cellWPx.toDp() }
         val cellHDp = with(density) { cellHPx.toDp() }
 
-        // Иконка автоматически подстраивается под размер ячейки и выбранный размер иконки
         val fittedIconDp = minOf(
             settings.iconSize.dp,
             (cellWDp - 8.dp).coerceAtLeast(26.dp),
             (cellHDp - 22.dp).coerceAtLeast(26.dp)
         )
 
-        // Подсветка сетки во время перетаскивания
         if (draggingItemId != null && settings.snapToGrid) {
-            val gridLineColor = tokens.accent.copy(alpha = 0.22f)
+            val gridLineColor = tokens.accent.copy(alpha = 0.24f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 for (c in 0..cols) {
                     val x = c * cellWPx
@@ -454,106 +404,181 @@ private fun FreeLauncherCanvas(
                 var itemRootCenter by remember { mutableStateOf<Offset?>(null) }
                 val isFolderHover = hoveredFolderId == item.id
 
-                val maxX = (canvasW - cellWPx).coerceAtLeast(0f)
-                val maxY = (canvasH - cellHPx).coerceAtLeast(0f)
+                val isWidget = item.type == "widget"
+                val wSpanC = if (isWidget) item.spanCols.coerceIn(1, cols) else 1
+                val wSpanR = if (isWidget) item.spanRows.coerceIn(1, rows) else 1
+                val boxWPx = cellWPx * wSpanC
+                val boxHPx = cellHPx * wSpanR
+                val boxWDp = cellWDp * wSpanC
+                val boxHDp = cellHDp * wSpanR
+
+                val maxX = (canvasW - boxWPx).coerceAtLeast(0f)
+                val maxY = (canvasH - boxHPx).coerceAtLeast(0f)
                 val curX = (baseOffset.x + dragOffset.x).coerceIn(0f, maxX)
                 val curY = (baseOffset.y + dragOffset.y).coerceIn(0f, maxY)
 
                 Box(
                     modifier = Modifier
                         .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
-                        .size(cellWDp, cellHDp)
-                        .zIndex(if (isDraggingThis) 10f else 1f)
-                        .scale(if (isDraggingThis) 1.1f else if (isFolderHover) 1.08f else 1f)
+                        .size(boxWDp, boxHDp)
+                        .zIndex(if (isDraggingThis) 10f else if (isWidget) 0.5f else 1f)
+                        .scale(if (isDraggingThis) 1.06f else if (isFolderHover) 1.08f else 1f)
                         .onGloballyPositioned { coords ->
                             itemRootCenter = coords.boundsInRoot().center
                         }
-                        .pointerInput(item.id, itemCoords, cols, rows) {
-                            var holdActionJob: kotlinx.coroutines.Job? = null
-                            var totalDragDist = 0f
-                            var cancelledForAction = false
+                        .then(
+                            if (isWidget) Modifier else Modifier
+                                .pointerInput(item.id, itemCoords, cols, rows) {
+                                    var holdActionJob: kotlinx.coroutines.Job? = null
+                                    var totalDragDist = 0f
+                                    var cancelledForAction = false
 
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    cancelledForAction = false
-                                    totalDragDist = 0f
-                                    isDraggingThis = true
-                                    onDraggingChange(item.id)
-                                    DeviceStatsUtils.vibrate(context, 18)
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = {
+                                            cancelledForAction = false
+                                            totalDragDist = 0f
+                                            isDraggingThis = true
+                                            onDraggingChange(item.id)
+                                            DeviceStatsUtils.vibrate(context, 18)
 
-                                    holdActionJob?.cancel()
-                                    holdActionJob = scope.launch {
-                                        delay(420L)
-                                        if (isDraggingThis && totalDragDist < 16f) {
-                                            cancelledForAction = true
+                                            holdActionJob?.cancel()
+                                            holdActionJob = scope.launch {
+                                                delay(420L)
+                                                if (isDraggingThis && totalDragDist < 16f) {
+                                                    cancelledForAction = true
+                                                    isDraggingThis = false
+                                                    dragOffset = Offset.Zero
+                                                    hoveredFolderId = null
+                                                    onDraggingChange(null)
+                                                    onItemLongAction(item)
+                                                }
+                                            }
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            if (cancelledForAction) return@detectDragGesturesAfterLongPress
+                                            change.consume()
+                                            dragOffset += dragAmount
+                                            totalDragDist += hypot(dragAmount.x, dragAmount.y)
+                                            if (totalDragDist > 16f) holdActionJob?.cancel()
+
+                                            val centerX = baseOffset.x + dragOffset.x + boxWPx / 2f
+                                            val centerY = baseOffset.y + dragOffset.y + boxHPx / 2f
+
+                                            val targetFolder = items.firstOrNull { other ->
+                                                other.id != item.id && other.type == "category" && run {
+                                                    val oPos = itemCoords[other.id] ?: return@run false
+                                                    val oCx = oPos.x + cellWPx / 2f
+                                                    val oCy = oPos.y + cellHPx / 2f
+                                                    hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
+                                                }
+                                            }
+                                            if (targetFolder?.id != hoveredFolderId) {
+                                                hoveredFolderId = targetFolder?.id
+                                                if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            holdActionJob?.cancel()
+                                            if (cancelledForAction) return@detectDragGesturesAfterLongPress
+                                            val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
+                                            val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
+                                            val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
+
                                             isDraggingThis = false
                                             dragOffset = Offset.Zero
                                             hoveredFolderId = null
                                             onDraggingChange(null)
-                                            onItemLongAction(item)
+
+                                            when {
+                                                folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
+                                                totalDragDist > 8f -> onMovePosition(item.id, nx, ny)
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            holdActionJob?.cancel()
+                                            isDraggingThis = false
+                                            dragOffset = Offset.Zero
+                                            hoveredFolderId = null
+                                            onDraggingChange(null)
                                         }
-                                    }
-                                },
-                                onDrag = { change, dragAmount ->
-                                    if (cancelledForAction) return@detectDragGesturesAfterLongPress
-                                    change.consume()
-                                    dragOffset += dragAmount
-                                    totalDragDist += hypot(dragAmount.x, dragAmount.y)
-                                    if (totalDragDist > 16f) holdActionJob?.cancel()
-
-                                    val centerX = baseOffset.x + dragOffset.x + cellWPx / 2f
-                                    val centerY = baseOffset.y + dragOffset.y + cellHPx / 2f
-
-                                    val targetFolder = items.firstOrNull { other ->
-                                        other.id != item.id && other.type == "category" && run {
-                                            val oPos = itemCoords[other.id] ?: return@run false
-                                            val oCx = oPos.x + cellWPx / 2f
-                                            val oCy = oPos.y + cellHPx / 2f
-                                            hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
-                                        }
-                                    }
-                                    if (targetFolder?.id != hoveredFolderId) {
-                                        hoveredFolderId = targetFolder?.id
-                                        if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
-                                    }
-                                },
-                                onDragEnd = {
-                                    holdActionJob?.cancel()
-                                    if (cancelledForAction) return@detectDragGesturesAfterLongPress
-                                    val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
-                                    val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
-                                    val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
-
-                                    isDraggingThis = false
-                                    dragOffset = Offset.Zero
-                                    hoveredFolderId = null
-                                    onDraggingChange(null)
-
-                                    when {
-                                        folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
-                                        totalDragDist > 8f -> onMovePosition(item.id, nx, ny)
-                                    }
-                                },
-                                onDragCancel = {
-                                    holdActionJob?.cancel()
-                                    isDraggingThis = false
-                                    dragOffset = Offset.Zero
-                                    hoveredFolderId = null
-                                    onDraggingChange(null)
+                                    )
                                 }
-                            )
-                        }
-                        .clickable { onItemClick(item, itemRootCenter) },
+                                .clickable { onItemClick(item, itemRootCenter) }
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
-                    DesktopTileContent(
-                        item = item,
-                        iconSize = fittedIconDp,
-                        tokens = tokens,
-                        isRunning = openWindowIds.contains(item.id),
-                        isLocked = isLockedFn(item),
-                        isDropTarget = isFolderHover
-                    )
+                    if (isWidget) {
+                        Box(modifier = Modifier.fillMaxSize().padding(3.dp)) {
+                            AndroidView(
+                                modifier = Modifier.fillMaxSize(),
+                                factory = { ctx ->
+                                    val hostView = widgetViewFactory(item)
+                                    if (hostView != null) {
+                                        (hostView.parent as? ViewGroup)?.removeView(hostView)
+                                        hostView.layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        hostView
+                                    } else {
+                                        View(ctx)
+                                    }
+                                }
+                            )
+                            // Ручка перетаскивания / настроек виджета в углу
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp)
+                                    .size(22.dp)
+                                    .alpha(0.55f)
+                                    .clip(CircleShape)
+                                    .background(tokens.surface.copy(alpha = 0.85f))
+                                    .pointerInput(item.id, itemCoords, cols, rows) {
+                                        var dist = 0f
+                                        detectDragGesturesAfterLongPress(
+                                            onDragStart = {
+                                                dist = 0f
+                                                isDraggingThis = true
+                                                onDraggingChange(item.id)
+                                                DeviceStatsUtils.vibrate(context, 18)
+                                            },
+                                            onDrag = { ch, amt ->
+                                                ch.consume()
+                                                dragOffset += amt
+                                                dist += hypot(amt.x, amt.y)
+                                            },
+                                            onDragEnd = {
+                                                val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
+                                                val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
+                                                isDraggingThis = false
+                                                dragOffset = Offset.Zero
+                                                onDraggingChange(null)
+                                                if (dist > 8f) onMovePosition(item.id, nx, ny)
+                                            },
+                                            onDragCancel = {
+                                                isDraggingThis = false
+                                                dragOffset = Offset.Zero
+                                                onDraggingChange(null)
+                                            }
+                                        )
+                                    }
+                                    .clickable { onItemLongAction(item) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("⋮", color = tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    } else {
+                        DesktopTileContent(
+                            item = item,
+                            iconSize = fittedIconDp,
+                            tokens = tokens,
+                            isRunning = openWindowIds.contains(item.id),
+                            isLocked = isLockedFn(item),
+                            isDropTarget = isFolderHover
+                        )
+                    }
                 }
             }
         }
@@ -592,14 +617,7 @@ fun DesktopGridView(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                DesktopTileContent(
-                    item = item,
-                    iconSize = eff.iconSize.dp,
-                    tokens = tokens,
-                    isRunning = openWindowIds.contains(item.id),
-                    isLocked = isLockedFn(item),
-                    isDropTarget = false
-                )
+                DesktopTileContent(item, eff.iconSize.dp, tokens, openWindowIds.contains(item.id), isLockedFn(item), false)
             }
         }
     }
@@ -617,10 +635,7 @@ fun DesktopListView(
     onItemLongClick: (MenuItem) -> Unit
 ) {
     val gap = maxOf(8, (eff.base.itemPadY * 0.78f).roundToInt()).dp
-    LazyColumn(
-        verticalArrangement = Arrangement.spacedBy(gap),
-        modifier = Modifier.fillMaxSize()
-    ) {
+    LazyColumn(verticalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.fillMaxSize()) {
         items(items, key = { it.id }) { item ->
             val isCat = item.type == "category"
             val isRunning = openWindowIds.contains(item.id)
@@ -632,10 +647,7 @@ fun DesktopListView(
                     .fillMaxWidth()
                     .onGloballyPositioned { center = it.boundsInRoot().center }
                     .neuRaised(tokens, depthScale = 0.85f)
-                    .combinedClickable(
-                        onClick = { onItemClick(item, center) },
-                        onLongClick = { onItemLongClick(item) }
-                    )
+                    .combinedClickable(onClick = { onItemClick(item, center) }, onLongClick = { onItemLongClick(item) })
                     .padding(horizontal = 16.dp, vertical = eff.base.itemPadY.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -661,37 +673,21 @@ fun DesktopListView(
                             overflow = TextOverflow.Ellipsis
                         )
                         if (item.statusText.isNotBlank()) {
-                            Text(
-                                text = item.statusText,
-                                color = tokens.accent,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            Text(item.statusText, color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
                 }
-
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.badge.isNotBlank()) {
                         Box(
-                            modifier = Modifier
-                                .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
-                                .clip(CircleShape)
-                                .background(tokens.danger)
-                                .padding(horizontal = 6.dp),
+                            modifier = Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp).clip(CircleShape).background(tokens.danger).padding(horizontal = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(item.badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
-                    if (isRunning) {
-                        Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(tokens.accent))
-                    }
-                    if (isCat) {
-                        Text("›", color = tokens.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    }
+                    if (isRunning) Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(tokens.accent))
+                    if (isCat) Text("›", color = tokens.textMuted, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -714,9 +710,7 @@ fun DesktopTileContent(
     ) {
         Box(
             modifier = Modifier.then(
-                if (isDropTarget) Modifier
-                    .border(2.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp * 1.25f))
-                    .padding(2.dp)
+                if (isDropTarget) Modifier.border(2.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp * 1.25f)).padding(2.dp)
                 else Modifier
             ),
             contentAlignment = Alignment.Center
@@ -745,9 +739,7 @@ fun DesktopTileContent(
                         .background(tokens.surfaceAlt)
                         .border(1.dp, tokens.borderColor, CircleShape),
                     contentAlignment = Alignment.Center
-                ) {
-                    Text("🔒", fontSize = 9.sp)
-                }
+                ) { Text("🔒", fontSize = 9.sp) }
             }
             if (isRunning) {
                 Box(
@@ -773,13 +765,7 @@ fun DesktopTileContent(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
-            style = TextStyle(
-                shadow = Shadow(
-                    color = Color.Black.copy(alpha = 0.65f),
-                    offset = Offset(0f, 1f),
-                    blurRadius = 3f
-                )
-            ),
+            style = TextStyle(shadow = Shadow(color = Color.Black.copy(alpha = 0.65f), offset = Offset(0f, 1f), blurRadius = 3f)),
             modifier = Modifier.fillMaxWidth()
         )
     }
@@ -790,19 +776,17 @@ private fun EmptyDesktopView(
     tokens: NeuThemeTokens,
     onAddCategory: () -> Unit,
     onAddBlock: () -> Unit,
-    onAddApp: () -> Unit
+    onAddApp: () -> Unit,
+    onAddWidget: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
-            modifier = Modifier
-                .widthIn(max = 360.dp)
-                .neuInset(tokens)
-                .padding(22.dp),
+            modifier = Modifier.widthIn(max = 360.dp).neuInset(tokens).padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Рабочий стол пока пуст.\nСоздайте папку, HTML-блок или добавьте Android-приложение.",
+                text = "Рабочий стол пуст.\nСоздайте папку, HTML-блок, ярлык или виджет.",
                 color = tokens.textMuted,
                 fontSize = 14.sp,
                 textAlign = TextAlign.Center,
@@ -812,7 +796,10 @@ private fun EmptyDesktopView(
                 NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f), onClick = onAddCategory)
                 NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f), onClick = onAddBlock)
             }
-            NeuActionPill("+ Android-приложение", tokens, modifier = Modifier.fillMaxWidth(), onClick = onAddApp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("+ Приложение", tokens, modifier = Modifier.weight(1f), onClick = onAddApp)
+                NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f), onClick = onAddWidget)
+            }
         }
     }
 }

@@ -26,6 +26,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,8 +44,8 @@ import com.blik.mmenu.ui.theme.hslToRgb
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
 import com.blik.mmenu.ui.theme.parseHexColor
+import com.blik.mmenu.util.SystemBarsUtils
 import com.blik.mmenu.viewmodel.*
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -124,22 +125,9 @@ fun NeuSectionLabel(text: String, tokens: NeuThemeTokens, trailing: String? = nu
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = text,
-            color = tokens.textMuted,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = 0.7.sp,
-            fontFamily = tokens.fontFamily
-        )
+        Text(text, color = tokens.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, fontFamily = tokens.fontFamily)
         if (trailing != null) {
-            Text(
-                text = trailing,
-                color = tokens.accent,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = tokens.fontFamily
-            )
+            Text(trailing, color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
         }
     }
 }
@@ -193,17 +181,9 @@ fun NeuCheckRow(
                 .border(1.5.dp, if (checked) tokens.accent else tokens.textMuted.copy(alpha = 0.45f), RoundedCornerShape(6.dp)),
             contentAlignment = Alignment.Center
         ) {
-            if (checked) {
-                Icon(Icons.Rounded.Check, null, tint = tokens.accentContrast, modifier = Modifier.size(15.dp))
-            }
+            if (checked) Icon(Icons.Rounded.Check, null, tint = tokens.accentContrast, modifier = Modifier.size(15.dp))
         }
-        Text(
-            text = label,
-            color = tokens.text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = tokens.fontFamily
-        )
+        Text(label, color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
     }
 }
 
@@ -217,30 +197,16 @@ fun NeuInputField(
     singleLine: Boolean = true,
     minLines: Int = 1
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .neuInset(tokens)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-    ) {
+    Box(modifier = modifier.fillMaxWidth().neuInset(tokens).padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (value.isEmpty()) {
-            Text(
-                text = placeholder,
-                color = tokens.textMuted.copy(alpha = 0.7f),
-                fontSize = 13.sp,
-                fontFamily = tokens.fontFamily
-            )
+            Text(placeholder, color = tokens.textMuted.copy(alpha = 0.7f), fontSize = 13.sp, fontFamily = tokens.fontFamily)
         }
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = singleLine,
             minLines = minLines,
-            textStyle = TextStyle(
-                color = tokens.text,
-                fontSize = 14.sp,
-                fontFamily = tokens.fontFamily
-            ),
+            textStyle = TextStyle(color = tokens.text, fontSize = 14.sp, fontFamily = tokens.fontFamily),
             cursorBrush = SolidColor(tokens.accent),
             modifier = Modifier.fillMaxWidth()
         )
@@ -258,12 +224,7 @@ fun NeuChoiceChip(
 ) {
     Row(
         modifier = modifier
-            .neuRaised(
-                tokens,
-                cornerRadius = tokens.radiusDp * 0.8f,
-                depthScale = 0.65f,
-                customBorder = if (selected) tokens.accent else null
-            )
+            .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.8f, depthScale = 0.65f, customBorder = if (selected) tokens.accent else null)
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -289,24 +250,24 @@ fun SettingsModal(
     tokens: NeuThemeTokens,
     allItems: List<MenuItem>,
     storageSizeLabel: String,
+    pickedDrawerIconUrl: String?,
+    onClearPickedDrawerIcon: () -> Unit,
     onPickWallpaper: () -> Unit,
+    onPickDrawerIconPhoto: () -> Unit,
     onOpenExportFull: () -> Unit
 ) {
     val activeTab by vm.settingsTab.collectAsState()
     val activeCat = vm.getActiveCategory()
-    val scope = rememberCoroutineScope()
 
-    NeuModalDialog(
-        title = "НАСТРОЙКИ",
-        tokens = tokens,
-        onDismiss = { vm.showSettingsModal.value = false }
-    ) {
-        // Tabs
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(1.dp, tokens.borderColor)
-        ) {
+    LaunchedEffect(pickedDrawerIconUrl) {
+        if (!pickedDrawerIconUrl.isNullOrBlank()) {
+            vm.updateSettings(true) { it.copy(appDrawerIcon = pickedDrawerIconUrl) }
+            onClearPickedDrawerIcon()
+        }
+    }
+
+    NeuModalDialog(title = "НАСТРОЙКИ BLLAUNCHER", tokens = tokens, onDismiss = { vm.showSettingsModal.value = false }) {
+        Row(modifier = Modifier.fillMaxWidth().border(1.dp, tokens.borderColor)) {
             listOf("Общие", "Пункты меню").forEachIndexed { idx, label ->
                 val active = activeTab == idx
                 Box(
@@ -317,22 +278,8 @@ fun SettingsModal(
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = label,
-                        color = if (active) tokens.text else tokens.textMuted,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = tokens.fontFamily
-                    )
-                    if (active) {
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .fillMaxWidth()
-                                .height(2.dp)
-                                .background(tokens.accent)
-                        )
-                    }
+                    Text(label, color = if (active) tokens.text else tokens.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
+                    if (active) Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(tokens.accent))
                 }
             }
         }
@@ -346,14 +293,11 @@ fun SettingsModal(
                 allItems = allItems,
                 storageSizeLabel = storageSizeLabel,
                 onPickWallpaper = onPickWallpaper,
+                onPickDrawerIconPhoto = onPickDrawerIconPhoto,
                 onOpenExportFull = onOpenExportFull
             )
         } else {
-            ManageItemsTab(
-                vm = vm,
-                tokens = tokens,
-                allItems = allItems
-            )
+            ManageItemsTab(vm = vm, tokens = tokens, allItems = allItems)
         }
     }
 }
@@ -367,36 +311,28 @@ private fun GeneralSettingsTab(
     allItems: List<MenuItem>,
     storageSizeLabel: String,
     onPickWallpaper: () -> Unit,
+    onPickDrawerIconPhoto: () -> Unit,
     onOpenExportFull: () -> Unit
 ) {
+    val context = LocalContext.current
+    val isHome = remember(settings.systemLauncherEnabled) { SystemBarsUtils.isDefaultLauncher(context) }
     val accentSwatches = remember {
         listOf("#007aff", "#00b4d8", "#10b981", "#a855f7", "#f43f5e", "#d97706", "#eab308", "#ec4899")
     }
     var accentHexInput by remember(settings.accent) { mutableStateOf(settings.accent.uppercase()) }
+    var showDrawerSvgPicker by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(15.dp)
     ) {
         if (activeCat != null) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .neuInset(tokens)
-                    .padding(10.dp),
+                modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(10.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "Папка: ${activeCat.title}",
-                    color = tokens.text,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.weight(1f)
-                )
+                Text("Папка: ${activeCat.title}", color = tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 NeuActionPill("✎ Настроить вид", tokens) {
                     vm.editingCategoryId.value = activeCat.id
                     vm.categoryEditorParentId.value = activeCat.parentId
@@ -405,87 +341,131 @@ private fun GeneralSettingsTab(
             }
         }
 
-        // Main desktop style
+        // ЗАЩИТА И ЛАУНЧЕР
+        NeuSectionLabel("ЗАЩИТА И СИСТЕМНЫЙ ЛАУНЧЕР", tokens)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuActionPill("🔒 Пароль / PIN / Биометрия", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                vm.showPasswordModal.value = true
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuActionPill(
+                text = if (isHome) "🏠 Home Screen: blLauncher ✓" else "🏠 Назначить Home Screen",
+                tokens = tokens,
+                modifier = Modifier.weight(1f)
+            ) {
+                vm.openSystemLauncherSettings()
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuActionPill("⚙ Ярлык Настроек на стол", tokens, modifier = Modifier.weight(1f)) {
+                vm.addSpecialShortcut("settings", "НАСТРОЙКИ", "vec:sliders|${settings.accent}", null)
+            }
+            NeuActionPill("📱 Ярлык Приложений", tokens, modifier = Modifier.weight(1f)) {
+                vm.addSpecialShortcut("drawer", "ПРИЛОЖЕНИЯ", "vec:grid|${settings.accent}", null)
+            }
+        }
+
+        // ОРИЕНТАЦИЯ ЭКРАНА
+        NeuSectionLabel("ОРИЕНТАЦИЯ ЭКРАНА", tokens)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuChoiceChip("🔄 Авто", settings.screenOrientation == "auto", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(screenOrientation = "auto") }
+            }
+            NeuChoiceChip("📱 Портрет", settings.screenOrientation == "portrait", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(screenOrientation = "portrait") }
+            }
+            NeuChoiceChip("🖥 Альбом", settings.screenOrientation == "landscape", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(screenOrientation = "landscape") }
+            }
+        }
+
+        // КНОПКИ В ПРАВОМ ВЕРХНЕМ УГЛУ
+        NeuSectionLabel("КНОПКИ В ПРАВОМ ВЕРХНЕМ УГЛУ", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            NeuCheckRow("🔍 Кнопка «Поиск»", settings.showSearchBtn, tokens) { v -> vm.updateSettings(true) { it.copy(showSearchBtn = v) } }
+            NeuCheckRow("🔑 Кнопка «Защита»", settings.showLockBtn, tokens) { v -> vm.updateSettings(true) { it.copy(showLockBtn = v) } }
+            NeuCheckRow("🌓 Кнопка «Смена темы»", settings.showThemeBtn, tokens) { v -> vm.updateSettings(true) { it.copy(showThemeBtn = v) } }
+            NeuCheckRow("⚙ Кнопка «Настройки»", settings.showSettingsBtn, tokens) { v -> vm.updateSettings(true) { it.copy(showSettingsBtn = v) } }
+        }
+
+        // СЕТКА РАБОЧЕГО СТОЛА И ПАПОК
         NeuSectionLabel("СТИЛЬ ГЛАВНОГО РАБОЧЕГО СТОЛА", tokens)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuChoiceChip("❖ Свободно", settings.menuStyle == "free", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(menuStyle = "free") }
-            }
-            NeuChoiceChip("⊞ Сетка", settings.menuStyle == "icons", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(menuStyle = "icons") }
-            }
-            NeuChoiceChip("☰ Список", settings.menuStyle == "list", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(menuStyle = "list") }
-            }
+            NeuChoiceChip("❖ Свободно", settings.menuStyle == "free", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(menuStyle = "free") } }
+            NeuChoiceChip("⊞ Сетка", settings.menuStyle == "icons", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(menuStyle = "icons") } }
+            NeuChoiceChip("☰ Список", settings.menuStyle == "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(menuStyle = "list") } }
         }
 
-        // Category inner style
-        NeuSectionLabel("СТИЛЬ ВНУТРИ КАТЕГОРИЙ (ПО УМОЛЧАНИЮ)", tokens)
+        NeuSectionLabel("СТИЛЬ ВНУТРИ ПАПОК (ПО УМОЛЧАНИЮ)", tokens)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuChoiceChip("❖ Свободно", settings.categoryStyle == "free", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(categoryStyle = "free") }
-            }
-            NeuChoiceChip("⊞ Сетка", settings.categoryStyle == "icons", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(categoryStyle = "icons") }
-            }
-            NeuChoiceChip("☰ Список", settings.categoryStyle == "list", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(categoryStyle = "list") }
-            }
+            NeuChoiceChip("⊞ Сетка", settings.categoryStyle != "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryStyle = "icons") } }
+            NeuChoiceChip("☰ Список", settings.categoryStyle == "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryStyle = "list") } }
         }
 
-        NeuCheckRow("ПРИВЯЗКА К СЕТКЕ ПРИ ПЕРЕТАСКИВАНИИ", settings.snapToGrid, tokens) { v ->
-            vm.updateSettings(true) { it.copy(snapToGrid = v) }
-        }
+        NeuCheckRow("ПРИВЯЗКА К СЕТКЕ ПРИ ПЕРЕТАСКИВАНИИ", settings.snapToGrid, tokens) { v -> vm.updateSettings(true) { it.copy(snapToGrid = v) } }
+        NeuSliderRow("СТОЛБЦЫ РАБОЧЕГО СТОЛА", settings.desktopCols.toFloat(), 2f..12f, "", tokens) { v -> vm.updateSettings { it.copy(desktopCols = v.roundToInt()) } }
+        NeuSliderRow("СТРОКИ РАБОЧЕГО СТОЛА", settings.desktopRows.toFloat(), 3f..16f, "", tokens) { v -> vm.updateSettings { it.copy(desktopRows = v.roundToInt()) } }
+        NeuSliderRow("КОЛОНОК В ОКНЕ ПАПКИ", settings.folderCols.toFloat(), 2f..6f, "", tokens) { v -> vm.updateSettings { it.copy(folderCols = v.roundToInt()) } }
+        NeuSliderRow("АНИМАЦИЯ ПАПКИ (0 = ВЫКЛ)", settings.folderAnimMs.toFloat(), 0f..450f, " МС", tokens) { v -> vm.updateSettings { it.copy(folderAnimMs = v.roundToInt()) } }
+        NeuSliderRow("РАЗМЕР ИКОНОК", settings.iconSize.toFloat(), 40f..96f, "DP", tokens) { v -> vm.updateSettings { it.copy(iconSize = v.roundToInt()) } }
+        NeuSliderRow("ОТСТУП ПО ГОРИЗОНТАЛИ", settings.iconGapX.toFloat(), 2f..32f, "DP", tokens) { v -> vm.updateSettings { it.copy(iconGapX = v.roundToInt()) } }
+        NeuSliderRow("ОТСТУП ПО ВЕРТИКАЛИ", settings.iconGapY.toFloat(), 4f..36f, "DP", tokens) { v -> vm.updateSettings { it.copy(iconGapY = v.roundToInt()) } }
+        NeuCheckRow("ПОКАЗЫВАТЬ ИКОНКИ В РЕЖИМЕ «СПИСОК»", settings.showIconsInList, tokens) { v -> vm.updateSettings(true) { it.copy(showIconsInList = v) } }
 
-        NeuSliderRow("СТОЛБЦЫ РАБОЧЕГО СТОЛА", settings.desktopCols.toFloat(), 2f..12f, "", tokens) { v ->
-            vm.updateSettings { it.copy(desktopCols = v.roundToInt()) }
-        }
-        NeuSliderRow("СТРОКИ РАБОЧЕГО СТОЛА", settings.desktopRows.toFloat(), 3f..16f, "", tokens) { v ->
-            vm.updateSettings { it.copy(desktopRows = v.roundToInt()) }
-        }
-        NeuSliderRow("КОЛОНОК В ОКНЕ ПАПКИ", settings.folderCols.toFloat(), 2f..6f, "", tokens) { v ->
-            vm.updateSettings { it.copy(folderCols = v.roundToInt()) }
-        }
-        NeuSliderRow("АНИМАЦИЯ ПАПКИ (0 = ВЫКЛ)", settings.folderAnimMs.toFloat(), 0f..450f, " МС", tokens) { v ->
-            vm.updateSettings { it.copy(folderAnimMs = v.roundToInt()) }
-        }
-
-        // Icon size & grid
-        NeuSliderRow("РАЗМЕР ИКОНОК", settings.iconSize.toFloat(), 44f..96f, "PX", tokens) { v ->
-            vm.updateSettings { it.copy(iconSize = v.roundToInt()) }
-        }
-        NeuSectionLabel("КОЛОНОК В СЕТКЕ", tokens)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf("auto" to "Авто", "3" to "3", "4" to "4", "5" to "5", "6" to "6").forEach { (k, lbl) ->
-                NeuChoiceChip(lbl, settings.iconCols == k, tokens, Modifier.weight(1f)) {
-                    vm.updateSettings(true) { it.copy(iconCols = k) }
+        // МЕНЮ ПРИЛОЖЕНИЙ ANDROID (APP DRAWER)
+        NeuSectionLabel("МЕНЮ ВСЕХ ПРИЛОЖЕНИЙ ANDROID", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            NeuCheckRow("СВАЙП СНИЗУ ВВЕРХ ДЛЯ ОТКРЫТИЯ", settings.appDrawerSwipeUp, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerSwipeUp = v) } }
+            NeuCheckRow("КНОПКА ПРИЛОЖЕНИЙ В ДОКЕ", settings.appDrawerDockBtn, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerDockBtn = v) } }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 44.dp, tokens)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                    NeuActionPill("✨ Иконки", tokens, modifier = Modifier.weight(1f)) { showDrawerSvgPicker = true }
+                    NeuActionPill("🖼 Фото", tokens, modifier = Modifier.weight(1f), onClick = onPickDrawerIconPhoto)
+                    NeuActionPill("Сброс", tokens) { vm.updateSettings(true) { it.copy(appDrawerIcon = "") } }
                 }
             }
-        }
-        NeuSliderRow("ОТСТУП ПО ГОРИЗОНТАЛИ", settings.iconGapX.toFloat(), 2f..32f, "PX", tokens) { v ->
-            vm.updateSettings { it.copy(iconGapX = v.roundToInt()) }
-        }
-        NeuSliderRow("ОТСТУП ПО ВЕРТИКАЛИ", settings.iconGapY.toFloat(), 4f..36f, "PX", tokens) { v ->
-            vm.updateSettings { it.copy(iconGapY = v.roundToInt()) }
-        }
-        NeuCheckRow("ПОКАЗЫВАТЬ ИКОНКИ В РЕЖИМЕ «СПИСОК»", settings.showIconsInList, tokens) { v ->
-            vm.updateSettings(true) { it.copy(showIconsInList = v) }
+            NeuSliderRow("КОЛОНОК В МЕНЮ ПРИЛОЖЕНИЙ", settings.appDrawerCols.toFloat(), 3f..7f, "", tokens) { v -> vm.updateSettings { it.copy(appDrawerCols = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ИКОНОК ПРИЛОЖЕНИЙ", settings.appDrawerIconSize.toFloat(), 40f..84f, "DP", tokens) { v -> vm.updateSettings { it.copy(appDrawerIconSize = v.roundToInt()) } }
         }
 
-        // Mini-OS & Launcher toggles
-        NeuSectionLabel("ЭЛЕМЕНТЫ МИНИ-ОС И ЛАУНЧЕР", tokens)
-        NeuCheckRow("ВЕРХНИЙ СТАТУС-БАР (ЧАСЫ, СЕТЬ, ЗАРЯД)", settings.showStatusBar, tokens) { v ->
-            vm.updateSettings(true) { it.copy(showStatusBar = v) }
-        }
-        NeuCheckRow("НИЖНИЙ ДОК (ЗАКРЕПЛЁННЫЕ И ЗАПУЩЕННЫЕ)", settings.showDock, tokens) { v ->
-            vm.updateSettings(true) { it.copy(showDock = v) }
-        }
-        NeuCheckRow("РЕЖИМ СИСТЕМНОГО ЛАУНЧЕРА (HOME ЭКРАН)", settings.systemLauncherEnabled, tokens) { v ->
-            vm.toggleSystemLauncher(v)
+        // ПОЛНОЦЕННЫЕ НАСТРОЙКИ ВЕРХНЕГО СТАТУС-БАРА
+        NeuSectionLabel("ВЕРХНИЙ СТАТУС-БАР", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NeuCheckRow("ПОКАЗЫВАТЬ СТАТУС-БАР", settings.showStatusBar, tokens) { v -> vm.updateSettings(true) { it.copy(showStatusBar = v) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("Пилюля", settings.statusBarStyle == "pill", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "pill") } }
+                NeuChoiceChip("Полоса", settings.statusBarStyle == "bar", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "bar") } }
+                NeuChoiceChip("Прозрач.", settings.statusBarStyle == "transparent", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "transparent") } }
+            }
+            NeuSliderRow("НЕПРОЗРАЧНОСТЬ (0% = ПРОЗРАЧНЫЙ)", settings.statusBarOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(statusBarOpacity = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ШРИФТА СТАТУС-БАРА", settings.statusBarFontSize.toFloat(), 10f..16f, "SP", tokens) { v -> vm.updateSettings { it.copy(statusBarFontSize = v.roundToInt()) } }
+            NeuCheckRow("Часы", settings.statusBarShowClock, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowClock = v) } }
+            NeuCheckRow("Дата", settings.statusBarShowDate, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowDate = v) } }
+            NeuCheckRow("Индикатор сети", settings.statusBarShowNet, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowNet = v) } }
+            NeuCheckRow("Заряд батареи", settings.statusBarShowBattery, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBattery = v) } }
+            NeuCheckRow("Размер базы", settings.statusBarShowStorage, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowStorage = v) } }
+            NeuCheckRow("Открытые окна", settings.statusBarShowTasks, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTasks = v) } }
         }
 
-        // 7 Themes
-        NeuSectionLabel("ТЕМА ОФОРМЛЕНИЯ (7 ТЕМ)", tokens)
+        // ПОЛНОЦЕННЫЕ НАСТРОЙКИ НИЖНЕГО ДОКА
+        NeuSectionLabel("НИЖНИЙ ДОК", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NeuCheckRow("ПОКАЗЫВАТЬ НИЖНИЙ ДОК", settings.showDock, tokens) { v -> vm.updateSettings(true) { it.copy(showDock = v) } }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("Пилюля", settings.dockStyle == "pill", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "pill") } }
+                NeuChoiceChip("Полоса", settings.dockStyle == "bar", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "bar") } }
+                NeuChoiceChip("Прозрач.", settings.dockStyle == "transparent", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "transparent") } }
+            }
+            NeuSliderRow("НЕПРОЗРАЧНОСТЬ ДОКА (0% = ПРОЗРАЧ.)", settings.dockOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(dockOpacity = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 32f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
+            NeuCheckRow("Показывать фоновые запущенные блоки", settings.dockShowRunning, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowRunning = v) } }
+            NeuCheckRow("Показывать кнопку диспетчера окон ⧉", settings.dockShowTasksBtn, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowTasksBtn = v) } }
+        }
+
+        // ТЕМЫ И РАСШИРЕННАЯ НАСТРОЙКА ЦВЕТОВ И ПРОЗРАЧНОСТИ (ДО 100%)
+        NeuSectionLabel("ТЕМА ОФОРМЛЕНИЯ И КАСТОМНЫЕ ЦВЕТА", tokens)
         val themeEntries = remember { AppPresets.THEMES.entries.toList() }
         themeEntries.chunked(2).forEach { rowItems ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -494,35 +474,47 @@ private fun GeneralSettingsTab(
                     val dotAcc = parseHexColor(pal.defaultAccent)
                     NeuChoiceChip(
                         label = pal.name,
-                        selected = settings.theme == key,
+                        selected = !settings.customThemeColors && settings.theme == key,
                         tokens = tokens,
                         modifier = Modifier.weight(1f),
                         leading = {
-                            Box(
-                                modifier = Modifier
-                                    .size(15.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(dotSurf, dotAcc)))
-                                    .border(1.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
-                            )
+                            Box(modifier = Modifier.size(15.dp).clip(CircleShape).background(Brush.linearGradient(listOf(dotSurf, dotAcc))).border(1.dp, Color.Gray.copy(alpha = 0.5f), CircleShape))
                         }
-                    ) {
-                        vm.updateSettings(true) { it.copy(theme = key) }
-                    }
+                    ) { vm.updateSettings(true) { it.copy(theme = key, customThemeColors = false) } }
                 }
                 if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
         }
 
-        // Wallpapers & Glass
-        NeuSectionLabel("ОБОИ РАБОЧЕГО СТОЛА И СТЕКЛО", tokens)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .neuInset(tokens)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        NeuCheckRow("СВОИ ЦВЕТА ТЕМЫ (ФОН, ПАНЕЛИ, ТЕКСТ)", settings.customThemeColors, tokens) { v ->
+            val pal = AppPresets.THEMES[settings.theme] ?: AppPresets.THEMES["dark"]!!
+            vm.updateSettings(true) {
+                it.copy(
+                    customThemeColors = v,
+                    customBgColor = it.customBgColor.ifBlank { pal.bgHex },
+                    customSurfaceColor = it.customSurfaceColor.ifBlank { pal.surfaceHex },
+                    customSurfaceAltColor = it.customSurfaceAltColor.ifBlank { pal.surfaceAltHex },
+                    customTextColor = it.customTextColor.ifBlank { pal.textHex },
+                    customTextMutedColor = it.customTextMutedColor.ifBlank { pal.textMutedHex }
+                )
+            }
+        }
+        if (settings.customThemeColors) {
+            Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NeuSectionLabel("Фон (HEX)", tokens)
+                NeuInputField(settings.customBgColor, { v -> if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(customBgColor = v) } else vm.updateSettings { it.copy(customBgColor = v) } }, "#181C23", tokens)
+                NeuSectionLabel("Плитки и панели (HEX)", tokens)
+                NeuInputField(settings.customSurfaceColor, { v -> vm.updateSettings { it.copy(customSurfaceColor = v) } }, "#202630", tokens)
+                NeuSectionLabel("Основной текст (HEX)", tokens)
+                NeuInputField(settings.customTextColor, { v -> vm.updateSettings { it.copy(customTextColor = v) } }, "#EEF2F7", tokens)
+                NeuSectionLabel("Вторичный текст (HEX)", tokens)
+                NeuInputField(settings.customTextMutedColor, { v -> vm.updateSettings { it.copy(customTextMutedColor = v) } }, "#8D99AB", tokens)
+            }
+        }
+
+        // ОБОИ И СТЕКЛО (НЕПРОЗРАЧНОСТЬ ОТ 0% ДО 100%)
+        NeuSectionLabel("ОБОИ И ПРОЗРАЧНОСТЬ (0% = 100% ПРОЗРАЧНО)", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AppPresets.WALLPAPERS.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { wp ->
@@ -532,73 +524,33 @@ private fun GeneralSettingsTab(
                             tokens = tokens,
                             modifier = Modifier.weight(1f),
                             leading = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(13.dp)
-                                        .clip(CircleShape)
-                                        .background(
-                                            if (wp.colors.isEmpty()) Brush.linearGradient(listOf(Color.Transparent, Color.Transparent))
-                                            else Brush.linearGradient(wp.colors)
-                                        )
-                                        .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                                )
+                                Box(modifier = Modifier.size(13.dp).clip(CircleShape).background(if (wp.colors.isEmpty()) Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)) else Brush.linearGradient(wp.colors)).border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape))
                             }
-                        ) {
-                            vm.updateSettings(true) { it.copy(wallpaper = wp.key) }
-                        }
+                        ) { vm.updateSettings(true) { it.copy(wallpaper = wp.key) } }
                     }
                 }
             }
             NeuActionPill("🖼 Загрузить свои обои", tokens, modifier = Modifier.fillMaxWidth(), onClick = onPickWallpaper)
-            NeuSliderRow("НЕПРОЗРАЧНОСТЬ ПАНЕЛЕЙ (СТЕКЛО)", settings.glassOpacity.toFloat(), 40f..100f, "%", tokens) { v ->
-                vm.updateSettings { it.copy(glassOpacity = v.roundToInt()) }
-            }
-            NeuSliderRow("ЗАТЕМНЕНИЕ ОБОЕВ", settings.wallpaperDim.toFloat(), 0f..75f, "%", tokens) { v ->
-                vm.updateSettings { it.copy(wallpaperDim = v.roundToInt()) }
-            }
+            NeuSliderRow("НЕПРОЗРАЧНОСТЬ ИКОНОК И ПАНЕЛЕЙ", settings.glassOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(glassOpacity = v.roundToInt()) } }
+            NeuSliderRow("НЕПРОЗРАЧНОСТЬ ОКОН ПАПОК", settings.folderOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(folderOpacity = v.roundToInt()) } }
+            NeuSliderRow("ЗАТЕМНЕНИЕ ОБОЕВ", settings.wallpaperDim.toFloat(), 0f..75f, "%", tokens) { v -> vm.updateSettings { it.copy(wallpaperDim = v.roundToInt()) } }
         }
 
-        // Neon Glow
+        // НЕОН
         NeuSectionLabel("НЕОНОВАЯ ПОДСВЕТКА ТЕНИ", tokens)
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .neuInset(tokens)
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AppPresets.NEON_PRESETS.chunked(3).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                     row.forEach { np ->
                         val dotCol = when {
                             np.rgb != null -> Color(np.rgb.first, np.rgb.second, np.rgb.third)
-                            np.key == "custom" -> {
-                                val (r, g, b) = hslToRgb(settings.neonHue, 100, 52)
-                                Color(r, g, b)
-                            }
+                            np.key == "custom" -> { val (r, g, b) = hslToRgb(settings.neonHue, 100, 52); Color(r, g, b) }
                             else -> Color.Transparent
                         }
-                        NeuChoiceChip(
-                            label = np.name,
-                            selected = settings.neonPreset == np.key,
-                            tokens = tokens,
-                            modifier = Modifier.weight(1f),
-                            leading = {
-                                Box(
-                                    modifier = Modifier
-                                        .size(12.dp)
-                                        .clip(CircleShape)
-                                        .background(dotCol)
-                                        .border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape)
-                                )
-                            }
-                        ) {
-                            vm.updateSettings(true) {
-                                it.copy(
-                                    neonPreset = np.key,
-                                    neonHue = if (np.key != "none" && np.key != "custom") np.hue else it.neonHue
-                                )
-                            }
+                        NeuChoiceChip(np.name, settings.neonPreset == np.key, tokens, Modifier.weight(1f), leading = {
+                            Box(modifier = Modifier.size(12.dp).clip(CircleShape).background(dotCol).border(1.dp, Color.White.copy(alpha = 0.45f), CircleShape))
+                        }) {
+                            vm.updateSettings(true) { it.copy(neonPreset = np.key, neonHue = if (np.key != "none" && np.key != "custom") np.hue else it.neonHue) }
                         }
                     }
                 }
@@ -606,325 +558,157 @@ private fun GeneralSettingsTab(
             val (hr, hg, hb) = hslToRgb(settings.neonHue, 100, 52)
             NeuSectionLabel("ОТТЕНОК НЕОНА", tokens, "${settings.neonHue}°")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    modifier = Modifier
-                        .size(22.dp)
-                        .clip(CircleShape)
-                        .background(Color(hr, hg, hb))
-                        .border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape)
-                )
-                Slider(
-                    value = settings.neonHue.toFloat(),
-                    onValueChange = { v ->
-                        vm.updateSettings { it.copy(neonHue = v.roundToInt(), neonPreset = "custom") }
-                    },
-                    valueRange = 0f..360f,
-                    colors = SliderDefaults.colors(thumbColor = Color(hr, hg, hb), activeTrackColor = Color(hr, hg, hb)),
-                    modifier = Modifier.weight(1f)
-                )
+                Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(Color(hr, hg, hb)).border(2.dp, Color.White.copy(alpha = 0.7f), CircleShape))
+                Slider(value = settings.neonHue.toFloat(), onValueChange = { v -> vm.updateSettings { it.copy(neonHue = v.roundToInt(), neonPreset = "custom") } }, valueRange = 0f..360f, colors = SliderDefaults.colors(thumbColor = Color(hr, hg, hb), activeTrackColor = Color(hr, hg, hb)), modifier = Modifier.weight(1f))
             }
             NeuSliderRow("ЯРКОСТЬ НЕОНА", settings.neonStrength.toFloat(), 20f..160f, "%", tokens) { v ->
-                vm.updateSettings {
-                    it.copy(
-                        neonStrength = v.roundToInt(),
-                        neonPreset = if (it.neonPreset == "none") "custom" else it.neonPreset
-                    )
-                }
+                vm.updateSettings { it.copy(neonStrength = v.roundToInt(), neonPreset = if (it.neonPreset == "none") "custom" else it.neonPreset) }
             }
         }
 
-        // Title & Accent
-        NeuSectionLabel("ЗАГОЛОВОК ГЛАВНОГО МЕНЮ", tokens)
-        NeuInputField(settings.menuTitle, { v -> vm.updateSettings { it.copy(menuTitle = v) } }, "МЕНЮ", tokens)
-
+        // АКЦЕНТ И ГЕОМЕТРИЯ И ШРИФТЫ
         NeuSectionLabel("АКЦЕНТНЫЙ ЦВЕТ", tokens, settings.accent.uppercase())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             accentSwatches.forEach { hex ->
-                val col = parseHexColor(hex)
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .background(col)
-                        .border(2.dp, if (settings.accent.equals(hex, true)) Color.White else Color.Transparent, CircleShape)
-                        .clickable {
-                            accentHexInput = hex.uppercase()
-                            vm.updateSettings(true) { it.copy(accent = hex) }
-                        }
-                )
+                Box(modifier = Modifier.size(28.dp).clip(CircleShape).background(parseHexColor(hex)).border(2.dp, if (settings.accent.equals(hex, true)) Color.White else Color.Transparent, CircleShape).clickable {
+                    accentHexInput = hex.uppercase(); vm.updateSettings(true) { it.copy(accent = hex) }
+                })
             }
         }
-        NeuInputField(
-            value = accentHexInput,
-            onValueChange = { v ->
-                accentHexInput = v
-                if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) {
-                    vm.updateSettings(true) { it.copy(accent = v.lowercase()) }
-                }
-            },
-            placeholder = "#007AFF",
-            tokens = tokens
-        )
+        NeuInputField(accentHexInput, { v -> accentHexInput = v; if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(accent = v.lowercase()) } }, "#007AFF", tokens)
 
-        // Geometry & Typography
-        NeuSliderRow("СКРУГЛИТЬ УГЛЫ", settings.radius.toFloat(), 0f..28f, "DP", tokens) { v ->
-            vm.updateSettings { it.copy(radius = v.roundToInt()) }
-        }
-        NeuSliderRow("ГЛУБИНА 3D ТЕНИ", settings.shadowDepth.toFloat(), 0f..14f, "DP", tokens) { v ->
-            vm.updateSettings { it.copy(shadowDepth = v.roundToInt()) }
-        }
-        NeuSliderRow("ИНТЕНСИВНОСТЬ ТЕНИ", settings.shadowIntensity.toFloat(), 0f..150f, "%", tokens) { v ->
-            vm.updateSettings { it.copy(shadowIntensity = v.roundToInt()) }
-        }
+        NeuSliderRow("СКРУГЛИТЬ УГЛЫ", settings.radius.toFloat(), 0f..28f, "DP", tokens) { v -> vm.updateSettings { it.copy(radius = v.roundToInt()) } }
+        NeuSliderRow("ГЛУБИНА 3D ТЕНИ", settings.shadowDepth.toFloat(), 0f..14f, "DP", tokens) { v -> vm.updateSettings { it.copy(shadowDepth = v.roundToInt()) } }
+        NeuSliderRow("ИНТЕНСИВНОСТЬ ТЕНИ", settings.shadowIntensity.toFloat(), 0f..150f, "%", tokens) { v -> vm.updateSettings { it.copy(shadowIntensity = v.roundToInt()) } }
 
         NeuSectionLabel("ШРИФТ", tokens)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
             listOf("system" to "System", "roboto" to "Roboto", "serif" to "Serif", "monospace" to "Mono").forEach { (k, lbl) ->
-                NeuChoiceChip(lbl, settings.fontFamily == k, tokens, Modifier.weight(1f)) {
-                    vm.updateSettings(true) { it.copy(fontFamily = k) }
-                }
+                NeuChoiceChip(lbl, settings.fontFamily == k, tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(fontFamily = k) } }
             }
         }
-        NeuSliderRow("РАЗМЕР ТЕКСТА", settings.fontSize.toFloat(), 12f..26f, "SP", tokens) { v ->
-            vm.updateSettings { it.copy(fontSize = v.roundToInt()) }
-        }
-        NeuSliderRow("ИНТЕРВАЛ БУКВ", settings.letterSpacing, 0f..4f, "SP", tokens, stepDecimals = 1) { v ->
-            vm.updateSettings { it.copy(letterSpacing = (v * 2f).roundToInt() / 2f) }
-        }
-        NeuSliderRow("ВЫСОТА ПУНКТОВ (СПИСОК)", settings.itemPadY.toFloat(), 8f..26f, "DP", tokens) { v ->
-            vm.updateSettings { it.copy(itemPadY = v.roundToInt()) }
-        }
+        NeuSliderRow("РАЗМЕР ТЕКСТА", settings.fontSize.toFloat(), 12f..26f, "SP", tokens) { v -> vm.updateSettings { it.copy(fontSize = v.roundToInt()) } }
+        NeuSliderRow("ИНТЕРВАЛ БУКВ", settings.letterSpacing, 0f..4f, "SP", tokens, stepDecimals = 1) { v -> vm.updateSettings { it.copy(letterSpacing = (v * 2f).roundToInt() / 2f) } }
+        NeuSliderRow("ВЫСОТА ПУНКТОВ (СПИСОК)", settings.itemPadY.toFloat(), 8f..26f, "DP", tokens) { v -> vm.updateSettings { it.copy(itemPadY = v.roundToInt()) } }
 
-        NeuCheckRow("3D ТЕНЬ ТЕКСТА", settings.textShadow, tokens) { v ->
-            vm.updateSettings(true) { it.copy(textShadow = v) }
-        }
-        NeuCheckRow("ЗАГЛАВНЫЕ БУКВЫ (CAPS)", settings.uppercase, tokens) { v ->
-            vm.updateSettings(true) { it.copy(uppercase = v) }
-        }
-        NeuCheckRow("РАЗМЫТИЕ ФОНА (BLUR)", settings.backdropBlur, tokens) { v ->
-            vm.updateSettings(true) { it.copy(backdropBlur = v) }
-        }
+        NeuCheckRow("3D ТЕНЬ ТЕКСТА", settings.textShadow, tokens) { v -> vm.updateSettings(true) { it.copy(textShadow = v) } }
+        NeuCheckRow("ЗАГЛАВНЫЕ БУКВЫ (CAPS)", settings.uppercase, tokens) { v -> vm.updateSettings(true) { it.copy(uppercase = v) } }
+        NeuCheckRow("РАЗМЫТИЕ ФОНА (BLUR)", settings.backdropBlur, tokens) { v -> vm.updateSettings(true) { it.copy(backdropBlur = v) } }
 
-        // Storage, Backup, Reset
         NeuSectionLabel("ХРАНИЛИЩЕ, БЭКАП И СБРОС", tokens)
         val catsCount = allItems.count { it.type == "category" }
         val appsCount = allItems.count { it.type == "app" }
-        val blocksCount = allItems.size - catsCount - appsCount
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .neuInset(tokens)
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
+        val wgtsCount = allItems.count { it.type == "widget" }
+        val blocksCount = allItems.count { it.type == "block" }
+        Row(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text("SQLite: $storageSizeLabel", color = tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("$catsCount пап. • $blocksCount бл. • $appsCount прил.", color = tokens.textMuted, fontSize = 11.sp)
+            Text("$catsCount пап. • $blocksCount бл. • $appsCount пр. • $wgtsCount видж.", color = tokens.textMuted, fontSize = 10.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             NeuActionPill("Экспорт JSON", tokens, modifier = Modifier.weight(1f), onClick = onOpenExportFull)
-            NeuActionPill("Импорт", tokens, modifier = Modifier.weight(1f)) {
-                vm.showImportModal.value = true
-            }
+            NeuActionPill("Импорт", tokens, modifier = Modifier.weight(1f)) { vm.showImportModal.value = true }
             NeuActionPill("Сброс вида", tokens, isDanger = true, modifier = Modifier.weight(1f)) {
-                run {
-                    vm.updateSettings(true) { cur ->
-                        MenuSettings(
-                            pinnedIds = cur.pinnedIds,
-                            lockMode = cur.lockMode,
-                            autoLockMode = cur.autoLockMode,
-                            biometricEnabled = cur.biometricEnabled,
-                            flagSecure = cur.flagSecure,
-                            systemLauncherEnabled = cur.systemLauncherEnabled
-                        )
-                    }
-                    vm.showToast("Оформление сброшено")
+                vm.updateSettings(true) { cur ->
+                    MenuSettings(
+                        pinnedIds = cur.pinnedIds, lockMode = cur.lockMode, autoLockMode = cur.autoLockMode,
+                        biometricEnabled = cur.biometricEnabled, flagSecure = cur.flagSecure, systemLauncherEnabled = cur.systemLauncherEnabled
+                    )
                 }
+                vm.showToast("Оформление сброшено")
             }
+        }
+    }
+
+    if (showDrawerSvgPicker) {
+        IconPickerDialog(tokens = tokens, onDismiss = { showDrawerSvgPicker = false }) { chosenVec ->
+            vm.updateSettings(true) { it.copy(appDrawerIcon = chosenVec) }
+            showDrawerSvgPicker = false
         }
     }
 }
 
 @Composable
-private fun ManageItemsTab(
-    vm: MenuViewModel,
-    tokens: NeuThemeTokens,
-    allItems: List<MenuItem>
-) {
+private fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems: List<MenuItem>) {
     val parentId by vm.manageParentId.collectAsState()
     var filterQuery by remember { mutableStateOf("") }
-
     val path = remember(parentId, allItems) { vm.getCategoryPath(parentId) }
     val currentItems = remember(allItems, parentId, filterQuery) {
         val q = filterQuery.trim().lowercase()
         allItems.filter { it.parentId == parentId && (q.isEmpty() || it.title.lowercase().contains(q)) }
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+    Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f)) {
-                vm.editingCategoryId.value = null
-                vm.categoryEditorParentId.value = parentId
-                vm.showCategoryEditor.value = true
+                vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = parentId; vm.showCategoryEditor.value = true
             }
             NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
-                vm.editingBlockId.value = null
-                vm.blockEditorParentId.value = parentId
-                vm.prefillBlockCode.value = null
-                vm.showBlockEditor.value = true
+                vm.editingBlockId.value = null; vm.blockEditorParentId.value = parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true
             }
             NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f)) {
-                vm.appPickerParentId.value = parentId
-                vm.loadInstalledAppsAsync()
-                vm.showAppPicker.value = true
+                vm.appPickerParentId.value = parentId; if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync(); vm.showAppPicker.value = true
+            }
+            NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f)) {
+                vm.loadInstalledWidgetsAsync(); vm.showWidgetPicker.value = true
             }
         }
 
         NeuInputField(filterQuery, { filterQuery = it }, "🔍 Быстрый фильтр в текущей папке...", tokens)
 
-        // Breadcrumbs
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .neuInset(tokens)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Text(
-                text = "🏠 Главная",
-                color = if (path.isEmpty()) tokens.text else tokens.accent,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.clickable(enabled = path.isNotEmpty()) { vm.manageParentId.value = null }
-            )
+        Row(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("🏠 Главная", color = if (path.isEmpty()) tokens.text else tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable(enabled = path.isNotEmpty()) { vm.manageParentId.value = null })
             path.forEachIndexed { idx, cat ->
                 Text("›", color = tokens.textMuted, fontSize = 12.sp)
                 val isLast = idx == path.lastIndex
-                Text(
-                    text = "📁 ${cat.title}",
-                    color = if (isLast) tokens.text else tokens.accent,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.clickable(enabled = !isLast) { vm.manageParentId.value = cat.id }
-                )
+                Text("📁 ${cat.title}", color = if (isLast) tokens.text else tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable(enabled = !isLast) { vm.manageParentId.value = cat.id })
             }
         }
 
         if (currentItems.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .neuInset(tokens)
-                    .padding(22.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (filterQuery.isNotBlank()) "Совпадений не найдено" else "Здесь пока пусто",
-                    color = tokens.textMuted,
-                    fontSize = 13.sp
-                )
+            Box(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(22.dp), contentAlignment = Alignment.Center) {
+                Text(if (filterQuery.isNotBlank()) "Совпадений не найдено" else "Здесь пока пусто", color = tokens.textMuted, fontSize = 13.sp)
             }
         } else {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
+            LazyColumn(modifier = Modifier.fillMaxWidth().weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 itemsIndexed(currentItems, key = { _, it -> it.id }) { idx, item ->
                     val isCat = item.type == "category"
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
+                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                         Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .neuInset(tokens)
-                                .clickable {
-                                    if (isCat) {
-                                        filterQuery = ""
-                                        vm.manageParentId.value = item.id
-                                    } else if (item.type == "block") {
-                                        vm.editingBlockId.value = item.id
-                                        vm.blockEditorParentId.value = item.parentId
-                                        vm.prefillBlockCode.value = null
-                                        vm.showBlockEditor.value = true
-                                    } else {
-                                        vm.actionSheetItemId.value = item.id
-                                    }
+                            modifier = Modifier.weight(1f).neuInset(tokens).clickable {
+                                when {
+                                    isCat -> { filterQuery = ""; vm.manageParentId.value = item.id }
+                                    item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
+                                    item.type == "app" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
+                                    else -> vm.actionSheetItemId.value = item.id
                                 }
-                                .padding(horizontal = 8.dp, vertical = 7.dp),
+                            }.padding(horizontal = 8.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             MenuItemIconBox(item.icon, item.type, item.packageName, 24.dp, tokens)
-                            Text(
-                                text = (if (item.locked) "🔒 " else "") + item.title.ifBlank { "БЕЗ НАЗВАНИЯ" },
-                                color = tokens.text,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            Text((if (item.locked) "🔒 " else "") + item.title.ifBlank { "БЕЗ НАЗВАНИЯ" }, color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                             if (isCat) {
-                                val count = allItems.count { it.parentId == item.id }
-                                Text(
-                                    text = "$count",
-                                    color = tokens.accent,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("${allItems.count { it.parentId == item.id }}", color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
 
-                        // Visible checkbox
                         Box(
-                            modifier = Modifier
-                                .size(26.dp)
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (item.visible) tokens.accent else tokens.inputBg)
-                                .border(1.dp, tokens.borderColor, RoundedCornerShape(6.dp))
-                                .clickable { vm.toggleVisibleItem(item.id) },
+                            modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(if (item.visible) tokens.accent else tokens.inputBg).border(1.dp, tokens.borderColor, RoundedCornerShape(6.dp)).clickable { vm.toggleVisibleItem(item.id) },
                             contentAlignment = Alignment.Center
-                        ) {
-                            if (item.visible) Icon(Icons.Rounded.Check, null, tint = tokens.accentContrast, modifier = Modifier.size(14.dp))
-                        }
+                        ) { if (item.visible) Icon(Icons.Rounded.Check, null, tint = tokens.accentContrast, modifier = Modifier.size(14.dp)) }
 
                         MiniSquareBtn("⋮", tokens) { vm.actionSheetItemId.value = item.id }
                         MiniSquareBtn("✎", tokens, color = tokens.accent) {
-                            if (isCat) {
-                                vm.editingCategoryId.value = item.id
-                                vm.categoryEditorParentId.value = item.parentId
-                                vm.showCategoryEditor.value = true
-                            } else if (item.type == "block") {
-                                vm.editingBlockId.value = item.id
-                                vm.blockEditorParentId.value = item.parentId
-                                vm.prefillBlockCode.value = null
-                                vm.showBlockEditor.value = true
-                            } else {
-                                vm.actionSheetItemId.value = item.id
+                            when {
+                                isCat -> { vm.editingCategoryId.value = item.id; vm.categoryEditorParentId.value = item.parentId; vm.showCategoryEditor.value = true }
+                                item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
+                                item.type == "app" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
+                                else -> vm.actionSheetItemId.value = item.id
                             }
                         }
-                        MiniSquareBtn("▲", tokens, enabled = idx > 0 && filterQuery.isBlank()) {
-                            vm.moveSiblingOrder(item.id, parentId, -1)
-                        }
-                        MiniSquareBtn("▼", tokens, enabled = idx < currentItems.lastIndex && filterQuery.isBlank()) {
-                            vm.moveSiblingOrder(item.id, parentId, 1)
-                        }
-                        MiniSquareBtn("✕", tokens, color = tokens.danger) {
-                            vm.deleteItemById(item.id)
-                        }
+                        MiniSquareBtn("▲", tokens, enabled = idx > 0 && filterQuery.isBlank()) { vm.moveSiblingOrder(item.id, parentId, -1) }
+                        MiniSquareBtn("▼", tokens, enabled = idx < currentItems.lastIndex && filterQuery.isBlank()) { vm.moveSiblingOrder(item.id, parentId, 1) }
+                        MiniSquareBtn("✕", tokens, color = tokens.danger) { vm.deleteItemById(item.id) }
                     }
                 }
             }
@@ -933,25 +717,11 @@ private fun ManageItemsTab(
 }
 
 @Composable
-private fun MiniSquareBtn(
-    label: String,
-    tokens: NeuThemeTokens,
-    color: Color = tokens.text,
-    enabled: Boolean = true,
-    onClick: () -> Unit
-) {
+private fun MiniSquareBtn(label: String, tokens: NeuThemeTokens, color: Color = tokens.text, enabled: Boolean = true, onClick: () -> Unit) {
     Box(
-        modifier = Modifier
-            .size(28.dp)
-            .neuRaised(tokens, cornerRadius = 8.dp, depthScale = 0.55f)
-            .clickable(enabled = enabled, onClick = onClick),
+        modifier = Modifier.size(28.dp).neuRaised(tokens, cornerRadius = 8.dp, depthScale = 0.55f).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            color = if (enabled) color else tokens.textMuted.copy(alpha = 0.35f),
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Text(label, color = if (enabled) color else tokens.textMuted.copy(alpha = 0.35f), fontSize = 11.sp, fontWeight = FontWeight.Bold)
     }
 }

@@ -682,3 +682,170 @@ fun AppPickerDialog(
         }
     }
 }
+
+@Composable
+fun AppItemEditorDialog(
+    vm: MenuViewModel,
+    settings: MenuSettings,
+    tokens: NeuThemeTokens,
+    allItems: List<MenuItem>,
+    editAppId: String,
+    pickedIconDataUrl: String?,
+    onClearPickedIcon: () -> Unit,
+    onRequestPickPhoto: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val existing = remember(editAppId, allItems) {
+        allItems.find { it.id == editAppId && it.type == "app" }
+    } ?: return
+
+    var title by remember(editAppId) { mutableStateOf(existing.title) }
+    var parentId by remember(editAppId) { mutableStateOf(existing.parentId) }
+    var iconValue by remember(editAppId) { mutableStateOf(existing.icon) }
+    var iconInputText by remember(editAppId) {
+        mutableStateOf(if (existing.icon.startsWith("data:image/")) "" else existing.icon)
+    }
+    var pinned by remember(editAppId) { mutableStateOf(settings.pinnedIds.contains(existing.id)) }
+    var locked by remember(editAppId) { mutableStateOf(existing.locked) }
+    var showSvgPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pickedIconDataUrl) {
+        if (!pickedIconDataUrl.isNullOrBlank()) {
+            iconValue = pickedIconDataUrl
+            iconInputText = ""
+            onClearPickedIcon()
+        }
+    }
+
+    NeuModalDialog("НАСТРОЙКА ЯРЛЫКА ПРИЛОЖЕНИЯ", tokens, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            NeuSectionLabel("НАЗВАНИЕ", tokens)
+            NeuInputField(title, { title = it }, existing.title, tokens)
+
+            NeuSectionLabel("РАСПОЛОЖЕНИЕ (ПАПКА)", tokens)
+            CategoryParentSelector(parentId, allItems, null, tokens) { parentId = it }
+
+            NeuSectionLabel("СВОЯ ИКОНКА (ПУСТО = РОДНАЯ ИКОНКА ANDROID)", tokens)
+            Row(
+                modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MenuItemIconBox(iconValue, "app", existing.packageName, 56.dp, tokens)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NeuActionPill("✨ Иконки", tokens) { showSvgPicker = true }
+                        NeuActionPill("🖼 Фото", tokens, onClick = onRequestPickPhoto)
+                        NeuActionPill("Сброс", tokens) { iconValue = ""; iconInputText = "" }
+                    }
+                    NeuInputField(iconInputText, {
+                        iconInputText = it
+                        iconValue = it.trim()
+                    }, "URL, <svg> или эмодзи", tokens)
+                }
+            }
+
+            NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
+            NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("СОХРАНИТЬ", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                    vm.saveAndroidAppItem(existing.id, title, parentId, iconValue, pinned, locked)
+                    onDismiss()
+                }
+                NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f), onClick = onDismiss)
+            }
+        }
+    }
+
+    if (showSvgPicker) {
+        IconPickerDialog(tokens = tokens, onDismiss = { showSvgPicker = false }) { chosenVec ->
+            iconValue = chosenVec
+            iconInputText = ""
+            showSvgPicker = false
+        }
+    }
+}
+
+@Composable
+fun WidgetPickerDialog(
+    tokens: NeuThemeTokens,
+    widgets: List<com.blik.mmenu.model.WidgetProviderItem>,
+    isLoading: Boolean,
+    onSelectWidget: (com.blik.mmenu.model.WidgetProviderItem) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var query by remember { mutableStateOf("") }
+    val filtered = remember(widgets, query) {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) widgets
+        else widgets.filter { it.label.lowercase().contains(q) || it.appLabel.lowercase().contains(q) }
+    }
+
+    NeuModalDialog("ANDROID-ВИДЖЕТЫ", tokens, onDismiss = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            NeuInputField(query, { query = it }, "🔍 Поиск виджета (погода, часы, заметки)...", tokens)
+
+            if (isLoading) {
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    Text("Поиск виджетов...", color = tokens.textMuted, fontSize = 13.sp)
+                }
+            } else if (filtered.isEmpty()) {
+                Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
+                    Text("Виджеты не найдены", color = tokens.textMuted, fontSize = 13.sp)
+                }
+            } else {
+                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    items(filtered, key = { "${it.providerPackage}/${it.providerClass}" }) { w ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.85f, depthScale = 0.65f)
+                                .clickable { onSelectWidget(w) }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(w.label, color = tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(w.appLabel, color = tokens.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                            Text("${w.minCols}×${w.minRows}", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun WidgetResizeDialog(
+    vm: MenuViewModel,
+    settings: MenuSettings,
+    tokens: NeuThemeTokens,
+    item: MenuItem,
+    onDismiss: () -> Unit
+) {
+    val maxC = settings.desktopCols.coerceIn(2, 12)
+    val maxR = settings.desktopRows.coerceIn(3, 16)
+    var cols by remember(item.id) { mutableFloatStateOf(item.spanCols.coerceIn(1, maxC).toFloat()) }
+    var rows by remember(item.id) { mutableFloatStateOf(item.spanRows.coerceIn(1, maxR).toFloat()) }
+
+    NeuModalDialog("РАЗМЕР ВИДЖЕТА: ${item.title}", tokens, onDismiss = onDismiss) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            NeuSliderRow("ШИРИНА (СТОЛБЦОВ)", cols, 1f..maxC.toFloat(), "", tokens) { cols = it }
+            NeuSliderRow("ВЫСОТА (СТРОК)", rows, 1f..maxR.toFloat(), "", tokens) { rows = it }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("ПРИМЕНИТЬ", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                    vm.updateWidgetSpan(item.id, cols.roundToInt(), rows.roundToInt())
+                    onDismiss()
+                }
+                NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f), onClick = onDismiss)
+            }
+        }
+    }
+}

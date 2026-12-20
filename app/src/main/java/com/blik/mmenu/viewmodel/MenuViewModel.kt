@@ -12,6 +12,8 @@ import com.blik.mmenu.model.InstalledAppInfo
 import com.blik.mmenu.model.MenuItem
 import com.blik.mmenu.model.MenuSettings
 import com.blik.mmenu.model.OpenWindowState
+import com.blik.mmenu.model.WidgetProviderItem
+import com.blik.mmenu.util.WidgetUtils
 import com.blik.mmenu.ui.theme.NeuThemeTokens
 import com.blik.mmenu.ui.theme.resolveThemeTokens
 import com.blik.mmenu.util.AppLauncherUtils
@@ -100,6 +102,14 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val prefillBlockCode = MutableStateFlow<String?>(null)
 
     val showAppPicker = MutableStateFlow(false)
+    val showAppDrawer = MutableStateFlow(false)
+    val showAppEditor = MutableStateFlow(false)
+    val editingAppId = MutableStateFlow<String?>(null)
+    val showWidgetPicker = MutableStateFlow(false)
+    val editingWidgetId = MutableStateFlow<String?>(null)
+    val installedWidgets = MutableStateFlow<List<WidgetProviderItem>>(emptyList())
+    val widgetsLoading = MutableStateFlow(false)
+    var onDeleteWidgetHostId: ((Int) -> Unit)? = null
     val appPickerParentId = MutableStateFlow<String?>(null)
 
     val showSearchModal = MutableStateFlow(false)
@@ -142,13 +152,28 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             val loadedShared = db.loadSharedData()
 
             _settings.value = loadedSettings
-            _items.value = loadedItems
+            val finalItems = if (loadedItems.isEmpty()) {
+                val settingsShortcut = MenuItem(
+                    id = "builtin_settings",
+                    type = "settings",
+                    parentId = null,
+                    title = "НАСТРОЙКИ",
+                    icon = "vec:sliders|#007aff",
+                    posX = 0f,
+                    posY = 0f,
+                    sortOrder = 0
+                )
+                db.upsertItem(settingsShortcut)
+                listOf(settingsShortcut)
+            } else loadedItems
+            _items.value = finalItems
             _passwordHash.value = loadedPwd
             _sharedData.value = loadedShared
             if (loadedPwd.isNotBlank()) {
                 _isLockedScreen.value = true
             }
             refreshStorageStats()
+            runCatching { _installedApps.value = AppLauncherUtils.loadInstalledApps(getApplication()) }
         }
     }
 
@@ -233,10 +258,20 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun toggleSystemLauncher(enabled: Boolean) {
-        SystemBarsUtils.setSystemLauncherEnabled(getApplication(), enabled, openChooser = enabled)
-        updateSettings(persistNow = true) { it.copy(systemLauncherEnabled = enabled) }
-        showToast(if (enabled) "Режим системного лаунчера включён" else "Режим лаунчера отключён")
+    fun openSystemLauncherSettings() {
+        SystemBarsUtils.openHomeLauncherSettings(getApplication())
+    }
+
+    fun loadInstalledWidgetsAsync() {
+        if (widgetsLoading.value) return
+        widgetsLoading.value = true
+        viewModelScope.launch(Dispatchers.IO) {
+            val list = WidgetUtils.loadInstalledWidgets(getApplication())
+            withContext(Dispatchers.Main) {
+                installedWidgets.value = list
+                widgetsLoading.value = false
+            }
+        }
     }
 
     fun refreshStorageStats() {
@@ -413,6 +448,12 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         val item = _items.value.find { it.id == itemId } ?: return
         when (item.type) {
             "category" -> enterCategory(item.id, originInRoot)
+            "settings" -> requestVaultUnlock(item) { showSettingsModal.value = true }
+            "drawer" -> requestVaultUnlock(item) {
+                if (_installedApps.value.isEmpty()) loadInstalledAppsAsync()
+                showAppDrawer.value = true
+            }
+            "widget" -> Unit
             "app" -> {
                 requestVaultUnlock(item) {
                     recordItemOpen(item.id)
