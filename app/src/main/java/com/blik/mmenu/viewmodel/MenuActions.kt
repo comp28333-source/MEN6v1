@@ -34,22 +34,81 @@ fun MenuViewModel.getDescendantIds(catId: String): Set<String> {
     return result
 }
 
+private fun buildOccupiedCellSet(
+    items: List<MenuItem>,
+    cols: Int,
+    rows: Int,
+    excludeId: String? = null
+): MutableSet<Pair<Int, Int>> {
+    val occupied = mutableSetOf<Pair<Int, Int>>()
+    val stepX = 1f / cols
+    val stepY = 1f / rows
+    items.filter { it.visible && it.parentId == null && it.id != excludeId && it.posX >= 0f && it.posY >= 0f }.forEach { s ->
+        val c0 = (s.posX / stepX).roundToInt().coerceIn(0, cols - 1)
+        val r0 = (s.posY / stepY).roundToInt().coerceIn(0, rows - 1)
+        if (s.type == "widget") {
+            val sc = s.spanCols.coerceIn(1, cols)
+            val sr = s.spanRows.coerceIn(1, rows)
+            for (r in r0 until (r0 + sr).coerceAtMost(rows)) {
+                for (c in c0 until (c0 + sc).coerceAtMost(cols)) {
+                    occupied.add(c to r)
+                }
+            }
+        } else {
+            occupied.add(c0 to r0)
+        }
+    }
+    return occupied
+}
+
+private fun findNearestFreeCell(
+    prefCol: Int,
+    prefRow: Int,
+    cols: Int,
+    rows: Int,
+    occupied: Set<Pair<Int, Int>>
+): Pair<Int, Int> {
+    var best: Pair<Int, Int>? = null
+    var bestDist = Int.MAX_VALUE
+    for (r in 0 until rows) {
+        for (c in 0 until cols) {
+            if (!occupied.contains(c to r)) {
+                val dist = kotlin.math.abs(c - prefCol) + kotlin.math.abs(r - prefRow)
+                if (dist < bestDist) {
+                    bestDist = dist
+                    best = c to r
+                }
+            }
+        }
+    }
+    return best ?: (prefCol.coerceIn(0, cols - 1) to prefRow.coerceIn(0, rows - 1))
+}
+
 fun MenuViewModel.findFreeDesktopSlot(parentId: String?): Pair<Float, Float> {
     val cols = _settings.value.desktopCols.coerceIn(2, 12)
     val rows = _settings.value.desktopRows.coerceIn(3, 16)
-    val siblings = _items.value.filter { it.visible && it.parentId == parentId }
     val stepX = 1f / cols
     val stepY = 1f / rows
+    if (parentId == null) {
+        val occupied = buildOccupiedCellSet(_items.value, cols, rows)
+        for (r in 0 until rows) {
+            for (c in 0 until cols) {
+                if (!occupied.contains(c to r)) return (c * stepX) to (r * stepY)
+            }
+        }
+        return 0f to 0f
+    }
+    val siblings = _items.value.filter { it.visible && it.parentId == parentId }
     for (row in 0 until rows) {
         for (col in 0 until cols) {
             val cx = col * stepX
             val cy = row * stepY
-            val occupied = siblings.any { s ->
+            val used = siblings.any { s ->
                 s.posX >= 0f && s.posY >= 0f &&
                     kotlin.math.abs(s.posX - cx) < stepX * 0.55f &&
                     kotlin.math.abs(s.posY - cy) < stepY * 0.55f
             }
-            if (!occupied) return cx to cy
+            if (!used) return cx to cy
         }
     }
     return 0f to 0f
@@ -60,11 +119,21 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
     val rows = _settings.value.desktopRows.coerceIn(3, 16)
     val stepX = 1f / cols
     val stepY = 1f / rows
+    val targetItem = _items.value.find { it.id == itemId } ?: return
     val finalX: Float
     val finalY: Float
     if (snap) {
-        val c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
-        val r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
+        var c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
+        var r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
+        if (targetItem.parentId == null && targetItem.type != "widget") {
+            val widgetCells = buildOccupiedCellSet(_items.value.filter { it.type == "widget" }, cols, rows, excludeId = itemId)
+            if (widgetCells.contains(c to r)) {
+                val allOccupied = buildOccupiedCellSet(_items.value, cols, rows, excludeId = itemId)
+                val free = findNearestFreeCell(c, r, cols, rows, allOccupied)
+                c = free.first
+                r = free.second
+            }
+        }
         finalX = c * stepX
         finalY = r * stepY
     } else {
@@ -81,6 +150,67 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
     }
     changedItem?.let { item ->
         viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) }
+    }
+}
+
+fun MenuViewModel.updateWidgetGeometryAndShiftIcons(
+    widgetId: String,
+    newCol: Int,
+    newRow: Int,
+    newSpanCols: Int,
+    newSpanRows: Int
+) {
+    val cols = _settings.value.desktopCols.coerceIn(2, 12)
+    val rows = _settings.value.desktopRows.coerceIn(3, 16)
+    val sc = newSpanCols.coerceIn(1, cols)
+    val sr = newSpanRows.coerceIn(1, rows)
+    val c0 = newCol.coerceIn(0, (cols - sc).coerceAtLeast(0))
+    val r0 = newRow.coerceIn(0, (rows - sr).coerceAtLeast(0))
+    val stepX = 1f / cols
+    val stepY = 1f / rows
+
+    val updatedList = _items.value.toMutableList()
+    val wIdx = updatedList.indexOfFirst { it.id == widgetId }
+    if (wIdx == -1) return
+    updatedList[wIdx] = updatedList[wIdx].copy(
+        posX = c0 * stepX,
+        posY = r0 * stepY,
+        spanCols = sc,
+        spanRows = sr
+    )
+
+    // Клетки, занятые всеми виджетами после перемещения/ресайза
+    val occupied = buildOccupiedCellSet(updatedList.filter { it.type == "widget" }, cols, rows)
+    val changedItems = mutableListOf(updatedList[wIdx])
+
+    // Сначала фиксируем незатронутые иконки, затем сдвигаем те, что попали под виджет
+    val collidingIndices = mutableListOf<Int>()
+    for (i in updatedList.indices) {
+        val it = updatedList[i]
+        if (!it.visible || it.parentId != null || it.type == "widget") continue
+        val ic = (it.posX / stepX).roundToInt().coerceIn(0, cols - 1)
+        val ir = (it.posY / stepY).roundToInt().coerceIn(0, rows - 1)
+        if (occupied.contains(ic to ir)) {
+            collidingIndices.add(i)
+        } else {
+            occupied.add(ic to ir)
+        }
+    }
+
+    for (i in collidingIndices) {
+        val it = updatedList[i]
+        val ic = (it.posX / stepX).roundToInt().coerceIn(0, cols - 1)
+        val ir = (it.posY / stepY).roundToInt().coerceIn(0, rows - 1)
+        val (fc, fr) = findNearestFreeCell(ic, ir, cols, rows, occupied)
+        occupied.add(fc to fr)
+        val moved = it.copy(posX = fc * stepX, posY = fr * stepY)
+        updatedList[i] = moved
+        changedItems.add(moved)
+    }
+
+    _items.value = updatedList
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItemsBatch(changedItems)
     }
 }
 
@@ -514,9 +644,10 @@ suspend fun MenuViewModel.buildSingleBlockJson(itemId: String): String? = withCo
 }
 
 fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
+    if (isImporting.value) return
     val raw = rawInput.trim()
     if (raw.isBlank()) {
-        showToast("Вставьте данные")
+        showToast("Нет данных для импорта")
         return
     }
     if (raw.startsWith("<!doctype", ignoreCase = true) || raw.startsWith("<html", ignoreCase = true)) {
@@ -527,8 +658,9 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
         return
     }
 
+    isImporting.value = true
     viewModelScope.launch(Dispatchers.IO) {
-        val parsedOk = runCatching {
+        try {
             val rootObj = db.json.parseToJsonElement(raw).jsonObject
             if (rootObj.containsKey("menuBlockExport") && rootObj.containsKey("item")) {
                 val single = db.json.decodeFromJsonElement(SingleBlockExport.serializer(), rootObj)
@@ -541,12 +673,11 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
                     posX = px,
                     posY = py
                 )
-                withContext(Dispatchers.Main) {
-                    _items.value = _items.value + newItem
-                }
                 db.upsertItem(newItem)
                 single.blockData?.let { db.saveBlockDataJson(newId, db.json.encodeToString(it)) }
                 withContext(Dispatchers.Main) {
+                    _items.value = _items.value + newItem
+                    isImporting.value = false
                     showImportModal.value = false
                     showToast("Блок «${newItem.title}» импортирован")
                 }
@@ -554,15 +685,15 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
                 return@launch
             }
 
-            // Full BackupPayload (compatible with web mMenu6 exports too!)
+            // Быстрый однопроходный разбор JSON-бэкапа без двойной сериализации
             val settingsEl = rootObj["settings"]?.let { db.json.decodeFromJsonElement(MenuSettings.serializer(), it) }
             val itemsEl = rootObj["items"]?.let {
-                db.json.decodeFromString<List<MenuItem>>(it.toString())
+                db.json.decodeFromJsonElement(kotlinx.serialization.builtins.ListSerializer(MenuItem.serializer()), it)
             } ?: emptyList()
 
-            val blockDataMap = linkedMapOf<String, BlockDataPayload>()
+            val blockDataRawMap = linkedMapOf<String, String>()
             (rootObj["blockData"] as? JsonObject)?.forEach { (bId, el) ->
-                db.parseBlockDataCompat(el.toString())?.let { blockDataMap[bId] = it }
+                blockDataRawMap[bId] = el.toString()
             }
 
             val sharedMap = linkedMapOf<String, String>()
@@ -571,22 +702,30 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
             }
             val pwd = rootObj["passwordHash"]?.toString()?.trim('"') ?: ""
 
+            val cols = (settingsEl?.desktopCols ?: _settings.value.desktopCols).coerceIn(2, 12)
+            val rows = (settingsEl?.desktopRows ?: _settings.value.desktopRows).coerceIn(3, 16)
+            val stepX = 1f / cols
+            val stepY = 1f / rows
             val normalized = normalizeItems(itemsEl).mapIndexed { idx, it ->
                 if (it.posX < 0f || it.posY < 0f) {
-                    val col = idx % 4
-                    val row = idx / 4
-                    it.copy(posX = (col * 0.25f + 0.02f), posY = (row * 0.145f + 0.02f).coerceIn(0f, 0.86f))
+                    val col = idx % cols
+                    val row = (idx / cols) % rows
+                    it.copy(posX = col * stepX, posY = row * stepY)
                 } else it
             }
 
             val backup = BackupPayload(
                 settings = settingsEl,
                 items = normalized,
-                blockData = blockDataMap,
+                blockData = emptyMap(),
                 sharedData = sharedMap,
                 passwordHash = pwd
             )
             db.replaceAllState(backup)
+            blockDataRawMap.forEach { (bId, dataJson) ->
+                db.saveBlockDataJson(bId, dataJson)
+            }
+
             withContext(Dispatchers.Main) {
                 closeAllBlockWindows()
                 if (settingsEl != null) _settings.value = settingsEl
@@ -595,14 +734,14 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
                 _passwordHash.value = pwd
                 _navStack.value = emptyList()
                 _unlockedVaultIds.value = emptySet()
+                isImporting.value = false
                 showImportModal.value = false
-                showToast("Конфигурация загружена")
+                showToast("Конфигурация загружена (${normalized.size} шт.)")
             }
             refreshStorageStats()
-        }.isSuccess
-
-        if (!parsedOk) {
+        } catch (e: Throwable) {
             withContext(Dispatchers.Main) {
+                isImporting.value = false
                 showToast("Ошибка: некорректный JSON")
             }
         }
@@ -664,9 +803,34 @@ fun MenuViewModel.addWidgetItem(appWidgetId: Int, label: String, spanCols: Int, 
     val rows = _settings.value.desktopRows.coerceIn(3, 16)
     val sCols = spanCols.coerceIn(1, cols)
     val sRows = spanRows.coerceIn(1, rows)
-    val (px, py) = findFreeDesktopSlot(null)
+    val stepX = 1f / cols
+    val stepY = 1f / rows
+    val occupied = buildOccupiedCellSet(_items.value, cols, rows)
+
+    var targetCol = 0
+    var targetRow = 0
+    var foundFreeRect = false
+    outer@ for (r in 0..(rows - sRows).coerceAtLeast(0)) {
+        for (c in 0..(cols - sCols).coerceAtLeast(0)) {
+            var fits = true
+            for (dr in 0 until sRows) {
+                for (dc in 0 until sCols) {
+                    if (occupied.contains((c + dc) to (r + dr))) { fits = false; break }
+                }
+                if (!fits) break
+            }
+            if (fits) { targetCol = c; targetRow = r; foundFreeRect = true; break@outer }
+        }
+    }
+    if (!foundFreeRect) {
+        val (px, py) = findFreeDesktopSlot(null)
+        targetCol = (px / stepX).roundToInt().coerceIn(0, (cols - sCols).coerceAtLeast(0))
+        targetRow = (py / stepY).roundToInt().coerceIn(0, (rows - sRows).coerceAtLeast(0))
+    }
+
+    val newId = "wgt_${appWidgetId}_${System.currentTimeMillis()}"
     val item = MenuItem(
-        id = "wgt_${appWidgetId}_${System.currentTimeMillis()}",
+        id = newId,
         type = "widget",
         parentId = null,
         title = label,
@@ -674,27 +838,21 @@ fun MenuViewModel.addWidgetItem(appWidgetId: Int, label: String, spanCols: Int, 
         spanCols = sCols,
         spanRows = sRows,
         visible = true,
-        posX = px,
-        posY = py,
+        posX = targetCol * stepX,
+        posY = targetRow * stepY,
         sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
     )
     _items.value = _items.value + item
-    viewModelScope.launch(Dispatchers.IO) {
-        db.upsertItem(item)
-        refreshStorageStats()
-    }
-    showToast("Виджет добавлен: $label")
+    updateWidgetGeometryAndShiftIcons(newId, targetCol, targetRow, sCols, sRows)
+    viewModelScope.launch(Dispatchers.IO) { refreshStorageStats() }
+    showToast("Виджет добавлен (удерживайте его для перемещения/размера)")
 }
 
 fun MenuViewModel.updateWidgetSpan(itemId: String, spanCols: Int, spanRows: Int) {
+    val item = _items.value.find { it.id == itemId && it.type == "widget" } ?: return
     val cols = _settings.value.desktopCols.coerceIn(2, 12)
     val rows = _settings.value.desktopRows.coerceIn(3, 16)
-    var updated: MenuItem? = null
-    _items.value = _items.value.map {
-        if (it.id == itemId && it.type == "widget") {
-            updated = it.copy(spanCols = spanCols.coerceIn(1, cols), spanRows = spanRows.coerceIn(1, rows))
-            updated!!
-        } else it
-    }
-    updated?.let { item -> viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) } }
+    val curCol = ((item.posX * cols).roundToInt()).coerceIn(0, cols - 1)
+    val curRow = ((item.posY * rows).roundToInt()).coerceIn(0, rows - 1)
+    updateWidgetGeometryAndShiftIcons(itemId, curCol, curRow, spanCols, spanRows)
 }

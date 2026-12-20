@@ -54,7 +54,17 @@ class MainActivity : FragmentActivity() {
     private var lastBackTapTime = 0L
 
     private val appWidgetManager by lazy { AppWidgetManager.getInstance(this) }
-    private val appWidgetHost by lazy { AppWidgetHost(this, 1024) }
+    private val appWidgetHost by lazy {
+        object : AppWidgetHost(this@MainActivity, 1024) {
+            override fun onCreateView(
+                context: android.content.Context,
+                appWidgetId: Int,
+                appWidget: android.appwidget.AppWidgetProviderInfo?
+            ): android.appwidget.AppWidgetHostView {
+                return com.blik.mmenu.util.LauncherAppWidgetHostView(context)
+            }
+        }
+    }
     private val widgetHostViews = mutableMapOf<Int, View>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -131,6 +141,12 @@ class MainActivity : FragmentActivity() {
             val info = appWidgetManager.getAppWidgetInfo(item.appWidgetId) ?: return null
             val v = appWidgetHost.createView(this, item.appWidgetId, info)
             v.setAppWidget(item.appWidgetId, info)
+            if (v is com.blik.mmenu.util.LauncherAppWidgetHostView) {
+                v.onLongPressTrigger = {
+                    com.blik.mmenu.util.DeviceStatsUtils.vibrate(this, 24)
+                    vm.activeWidgetEditId.value = item.id
+                }
+            }
             widgetHostViews[item.appWidgetId] = v
             v
         }.getOrNull()
@@ -183,6 +199,8 @@ class MainActivity : FragmentActivity() {
         val moveTargetId by vm.moveTargetItemId.collectAsState()
         val exportData by vm.exportModalData.collectAsState()
         val showImport by vm.showImportModal.collectAsState()
+        val isImporting by vm.isImporting.collectAsState()
+        val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
         val scope = rememberCoroutineScope()
 
@@ -191,7 +209,7 @@ class MainActivity : FragmentActivity() {
         var pickedAppIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedDrawerIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
-        var pickedImportText by remember { mutableStateOf<String?>(null) }
+        var pickedImportInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
         var pendingWebFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
         var iconPickTarget by remember { mutableStateOf("block") }
@@ -325,9 +343,10 @@ class MainActivity : FragmentActivity() {
         val importFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 scope.launch(Dispatchers.IO) {
+                    val fname = getFileNameFromUri(uri)
                     val txt = ImageAndFileUtils.readTextFromUri(this@MainActivity, uri)
                     withContext(Dispatchers.Main) {
-                        if (txt != null) pickedImportText = txt
+                        if (txt != null) pickedImportInfo = fname to txt
                         else vm.showToast("Ошибка чтения файла")
                     }
                 }
@@ -394,7 +413,8 @@ class MainActivity : FragmentActivity() {
                 showTasks -> vm.showTaskSwitcher.value = false
                 showSearch -> vm.showSearchModal.value = false
                 exportData != null -> vm.exportModalData.value = null
-                showImport -> vm.showImportModal.value = false
+                activeWidgetEditId != null -> vm.activeWidgetEditId.value = null
+                showImport -> if (!isImporting) vm.showImportModal.value = false
                 vaultItem != null -> vm.dismissVaultPrompt()
                 showPwdModal -> vm.showPasswordModal.value = false
                 showSettings -> vm.showSettingsModal.value = false
@@ -637,8 +657,8 @@ class MainActivity : FragmentActivity() {
 
                 if (showImport) {
                     ImportModal(
-                        vm = vm, tokens = tokens, pickedFileText = pickedImportText,
-                        onClearPickedText = { pickedImportText = null },
+                        vm = vm, tokens = tokens, pickedFileInfo = pickedImportInfo, isImporting = isImporting,
+                        onClearPickedFile = { pickedImportInfo = null },
                         onRequestPickFile = { importFilePicker.launch(arrayOf("application/json", "text/html", "text/plain", "*/*")) }
                     ) { vm.showImportModal.value = false }
                 }

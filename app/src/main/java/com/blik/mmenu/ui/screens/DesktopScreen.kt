@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -76,6 +77,7 @@ fun DesktopScreen(
     widgetViewFactory: (MenuItem) -> View?
 ) {
     val context = LocalContext.current
+    val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
     val rootItems = remember(allItems) {
         allItems.filter { it.visible && it.parentId == null }
     }
@@ -110,7 +112,6 @@ fun DesktopScreen(
             )
         }
 
-        // Верхняя правая панель кнопок (БЕЗ заголовка главного меню, каждая кнопка включается/отключается в настройках)
         if (anyTopBtnVisible) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
@@ -195,13 +196,12 @@ fun DesktopScreen(
             }
         }
 
-        // Полноэкранный рабочий стол + жест свайпа вверх для шторки Android-приложений
         Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .pointerInput(settings.appDrawerSwipeUp) {
-                    if (!settings.appDrawerSwipeUp) return@pointerInput
+                .pointerInput(settings.appDrawerSwipeUp, activeWidgetEditId) {
+                    if (!settings.appDrawerSwipeUp || activeWidgetEditId != null) return@pointerInput
                     var swipeAccum = 0f
                     detectVerticalDragGestures(
                         onDragStart = { swipeAccum = 0f },
@@ -218,10 +218,17 @@ fun DesktopScreen(
                 .combinedClickable(
                     indication = null,
                     interactionSource = remember { MutableInteractionSource() },
-                    onClick = { if (showQuickAddBar) showQuickAddBar = false },
+                    onClick = {
+                        if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null
+                        if (showQuickAddBar) showQuickAddBar = false
+                    },
                     onLongClick = {
-                        DeviceStatsUtils.vibrate(context, 18)
-                        showQuickAddBar = !showQuickAddBar
+                        if (activeWidgetEditId != null) {
+                            vm.activeWidgetEditId.value = null
+                        } else {
+                            DeviceStatsUtils.vibrate(context, 18)
+                            showQuickAddBar = !showQuickAddBar
+                        }
                     }
                 )
         ) {
@@ -286,16 +293,31 @@ fun DesktopScreen(
                             tokens = tokens,
                             openWindowIds = openWindowIds,
                             draggingItemId = draggingItemId,
+                            activeWidgetEditId = activeWidgetEditId,
                             isLockedFn = { vm.isItemLocked(it) },
                             widgetViewFactory = widgetViewFactory,
                             onDraggingChange = { draggingItemId = it },
-                            onItemClick = { item, origin -> vm.openItem(item.id, origin) },
+                            onExitWidgetEdit = { vm.activeWidgetEditId.value = null },
+                            onItemClick = { item, origin ->
+                                if (activeWidgetEditId != null) {
+                                    vm.activeWidgetEditId.value = null
+                                } else {
+                                    vm.openItem(item.id, origin)
+                                }
+                            },
                             onItemLongAction = { item ->
                                 DeviceStatsUtils.vibrate(context, 24)
                                 vm.actionSheetItemId.value = item.id
                             },
                             onMovePosition = { itemId, nx, ny ->
                                 vm.updateItemPosition(itemId, nx, ny, settings.snapToGrid)
+                            },
+                            onUpdateWidgetGeometry = { widgetId, newCol, newRow, newSpanC, newSpanR ->
+                                vm.updateWidgetGeometryAndShiftIcons(widgetId, newCol, newRow, newSpanC, newSpanR)
+                            },
+                            onDeleteWidget = { widgetId ->
+                                vm.activeWidgetEditId.value = null
+                                vm.deleteItemById(widgetId)
                             },
                             onDropIntoFolder = { draggedId, folder ->
                                 vm.moveItemToParent(draggedId, folder.id, "Перемещено в «${folder.title}»")
@@ -342,12 +364,16 @@ private fun FreeLauncherCanvas(
     tokens: NeuThemeTokens,
     openWindowIds: Set<String>,
     draggingItemId: String?,
+    activeWidgetEditId: String?,
     isLockedFn: (MenuItem) -> Boolean,
     widgetViewFactory: (MenuItem) -> View?,
     onDraggingChange: (String?) -> Unit,
+    onExitWidgetEdit: () -> Unit,
     onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongAction: (MenuItem) -> Unit,
     onMovePosition: (String, Float, Float) -> Unit,
+    onUpdateWidgetGeometry: (String, Int, Int, Int, Int) -> Unit,
+    onDeleteWidget: (String) -> Unit,
     onDropIntoFolder: (String, MenuItem) -> Unit
 ) {
     val context = LocalContext.current
@@ -372,7 +398,7 @@ private fun FreeLauncherCanvas(
             (cellHDp - 22.dp).coerceAtLeast(26.dp)
         )
 
-        if (draggingItemId != null && settings.snapToGrid) {
+        if ((draggingItemId != null && settings.snapToGrid) || activeWidgetEditId != null) {
             val gridLineColor = tokens.accent.copy(alpha = 0.24f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 for (c in 0..cols) {
@@ -399,177 +425,262 @@ private fun FreeLauncherCanvas(
         items.forEach { item ->
             key(item.id) {
                 val baseOffset = itemCoords[item.id] ?: Offset.Zero
-                var dragOffset by remember(item.id, baseOffset) { mutableStateOf(Offset.Zero) }
-                var isDraggingThis by remember { mutableStateOf(false) }
-                var itemRootCenter by remember { mutableStateOf<Offset?>(null) }
-                val isFolderHover = hoveredFolderId == item.id
-
                 val isWidget = item.type == "widget"
-                val wSpanC = if (isWidget) item.spanCols.coerceIn(1, cols) else 1
-                val wSpanR = if (isWidget) item.spanRows.coerceIn(1, rows) else 1
-                val boxWPx = cellWPx * wSpanC
-                val boxHPx = cellHPx * wSpanR
-                val boxWDp = cellWDp * wSpanC
-                val boxHDp = cellHDp * wSpanR
 
-                val maxX = (canvasW - boxWPx).coerceAtLeast(0f)
-                val maxY = (canvasH - boxHPx).coerceAtLeast(0f)
-                val curX = (baseOffset.x + dragOffset.x).coerceIn(0f, maxX)
-                val curY = (baseOffset.y + dragOffset.y).coerceIn(0f, maxY)
+                if (isWidget) {
+                    val isEditingThis = activeWidgetEditId == item.id
+                    val wSpanC = item.spanCols.coerceIn(1, cols)
+                    val wSpanR = item.spanRows.coerceIn(1, rows)
+                    val baseCol = (baseOffset.x / cellWPx).roundToInt().coerceIn(0, (cols - wSpanC).coerceAtLeast(0))
+                    val baseRow = (baseOffset.y / cellHPx).roundToInt().coerceIn(0, (rows - wSpanR).coerceAtLeast(0))
 
-                Box(
-                    modifier = Modifier
-                        .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
-                        .size(boxWDp, boxHDp)
-                        .zIndex(if (isDraggingThis) 10f else if (isWidget) 0.5f else 1f)
-                        .scale(if (isDraggingThis) 1.06f else if (isFolderHover) 1.08f else 1f)
-                        .onGloballyPositioned { coords ->
-                            itemRootCenter = coords.boundsInRoot().center
-                        }
-                        .then(
-                            if (isWidget) Modifier else Modifier
-                                .pointerInput(item.id, itemCoords, cols, rows) {
-                                    var holdActionJob: kotlinx.coroutines.Job? = null
-                                    var totalDragDist = 0f
-                                    var cancelledForAction = false
+                    var dragOffset by remember(item.id, baseCol, baseRow) { mutableStateOf(Offset.Zero) }
+                    var deltaLeftPx by remember(item.id, wSpanC, baseCol) { mutableFloatStateOf(0f) }
+                    var deltaTopPx by remember(item.id, wSpanR, baseRow) { mutableFloatStateOf(0f) }
+                    var deltaRightPx by remember(item.id, wSpanC, baseCol) { mutableFloatStateOf(0f) }
+                    var deltaBottomPx by remember(item.id, wSpanR, baseRow) { mutableFloatStateOf(0f) }
 
-                                    detectDragGesturesAfterLongPress(
-                                        onDragStart = {
-                                            cancelledForAction = false
-                                            totalDragDist = 0f
-                                            isDraggingThis = true
-                                            onDraggingChange(item.id)
-                                            DeviceStatsUtils.vibrate(context, 18)
+                    val rawX = baseCol * cellWPx + dragOffset.x + deltaLeftPx
+                    val rawY = baseRow * cellHPx + dragOffset.y + deltaTopPx
+                    val rawW = (wSpanC * cellWPx - deltaLeftPx + deltaRightPx).coerceIn(cellWPx * 0.8f, canvasW)
+                    val rawH = (wSpanR * cellHPx - deltaTopPx + deltaBottomPx).coerceIn(cellHPx * 0.8f, canvasH)
 
-                                            holdActionJob?.cancel()
-                                            holdActionJob = scope.launch {
-                                                delay(420L)
-                                                if (isDraggingThis && totalDragDist < 16f) {
-                                                    cancelledForAction = true
-                                                    isDraggingThis = false
-                                                    dragOffset = Offset.Zero
-                                                    hoveredFolderId = null
-                                                    onDraggingChange(null)
-                                                    onItemLongAction(item)
-                                                }
-                                            }
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            if (cancelledForAction) return@detectDragGesturesAfterLongPress
-                                            change.consume()
-                                            dragOffset += dragAmount
-                                            totalDragDist += hypot(dragAmount.x, dragAmount.y)
-                                            if (totalDragDist > 16f) holdActionJob?.cancel()
+                    val curX = rawX.coerceIn(0f, (canvasW - rawW).coerceAtLeast(0f))
+                    val curY = rawY.coerceIn(0f, (canvasH - rawH).coerceAtLeast(0f))
+                    val boxWDp = with(density) { rawW.toDp() }
+                    val boxHDp = with(density) { rawH.toDp() }
 
-                                            val centerX = baseOffset.x + dragOffset.x + boxWPx / 2f
-                                            val centerY = baseOffset.y + dragOffset.y + boxHPx / 2f
-
-                                            val targetFolder = items.firstOrNull { other ->
-                                                other.id != item.id && other.type == "category" && run {
-                                                    val oPos = itemCoords[other.id] ?: return@run false
-                                                    val oCx = oPos.x + cellWPx / 2f
-                                                    val oCy = oPos.y + cellHPx / 2f
-                                                    hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
-                                                }
-                                            }
-                                            if (targetFolder?.id != hoveredFolderId) {
-                                                hoveredFolderId = targetFolder?.id
-                                                if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            holdActionJob?.cancel()
-                                            if (cancelledForAction) return@detectDragGesturesAfterLongPress
-                                            val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
-                                            val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
-                                            val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
-
-                                            isDraggingThis = false
-                                            dragOffset = Offset.Zero
-                                            hoveredFolderId = null
-                                            onDraggingChange(null)
-
-                                            when {
-                                                folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
-                                                totalDragDist > 8f -> onMovePosition(item.id, nx, ny)
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            holdActionJob?.cancel()
-                                            isDraggingThis = false
-                                            dragOffset = Offset.Zero
-                                            hoveredFolderId = null
-                                            onDraggingChange(null)
-                                        }
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+                            .size(boxWDp, boxHDp)
+                            .zIndex(if (isEditingThis) 12f else 0.5f)
+                    ) {
+                        AndroidView(
+                            modifier = Modifier.fillMaxSize().padding(3.dp),
+                            factory = { ctx ->
+                                val hostView = widgetViewFactory(item)
+                                if (hostView != null) {
+                                    (hostView.parent as? ViewGroup)?.removeView(hostView)
+                                    hostView.layoutParams = ViewGroup.LayoutParams(
+                                        ViewGroup.LayoutParams.MATCH_PARENT,
+                                        ViewGroup.LayoutParams.MATCH_PARENT
                                     )
+                                    hostView
+                                } else {
+                                    View(ctx)
                                 }
-                                .clickable { onItemClick(item, itemRootCenter) }
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    if (isWidget) {
-                        Box(modifier = Modifier.fillMaxSize().padding(3.dp)) {
-                            AndroidView(
-                                modifier = Modifier.fillMaxSize(),
-                                factory = { ctx ->
-                                    val hostView = widgetViewFactory(item)
-                                    if (hostView != null) {
-                                        (hostView.parent as? ViewGroup)?.removeView(hostView)
-                                        hostView.layoutParams = ViewGroup.LayoutParams(
-                                            ViewGroup.LayoutParams.MATCH_PARENT,
-                                            ViewGroup.LayoutParams.MATCH_PARENT
-                                        )
-                                        hostView
-                                    } else {
-                                        View(ctx)
-                                    }
-                                }
-                            )
-                            // Ручка перетаскивания / настроек виджета в углу
+                            }
+                        )
+
+                        if (isEditingThis) {
+                            // Интерактивная рамка: перетаскивание + 4 ручки растягивания по краям
                             Box(
                                 modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(2.dp)
-                                    .size(22.dp)
-                                    .alpha(0.55f)
-                                    .clip(CircleShape)
-                                    .background(tokens.surface.copy(alpha = 0.85f))
-                                    .pointerInput(item.id, itemCoords, cols, rows) {
-                                        var dist = 0f
-                                        detectDragGesturesAfterLongPress(
-                                            onDragStart = {
-                                                dist = 0f
-                                                isDraggingThis = true
-                                                onDraggingChange(item.id)
-                                                DeviceStatsUtils.vibrate(context, 18)
-                                            },
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(tokens.radiusDp))
+                                    .background(tokens.accent.copy(alpha = 0.14f))
+                                    .border(2.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp))
+                                    .pointerInput(item.id, baseCol, baseRow, wSpanC, wSpanR, cols, rows) {
+                                        detectDragGestures(
                                             onDrag = { ch, amt ->
                                                 ch.consume()
                                                 dragOffset += amt
-                                                dist += hypot(amt.x, amt.y)
                                             },
                                             onDragEnd = {
-                                                val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
-                                                val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
-                                                isDraggingThis = false
+                                                val newC = ((baseCol * cellWPx + dragOffset.x) / cellWPx).roundToInt()
+                                                val newR = ((baseRow * cellHPx + dragOffset.y) / cellHPx).roundToInt()
                                                 dragOffset = Offset.Zero
-                                                onDraggingChange(null)
-                                                if (dist > 8f) onMovePosition(item.id, nx, ny)
+                                                onUpdateWidgetGeometry(item.id, newC, newR, wSpanC, wSpanR)
                                             },
-                                            onDragCancel = {
-                                                isDraggingThis = false
-                                                dragOffset = Offset.Zero
-                                                onDraggingChange(null)
-                                            }
+                                            onDragCancel = { dragOffset = Offset.Zero }
                                         )
                                     }
-                                    .clickable { onItemLongAction(item) },
-                                contentAlignment = Alignment.Center
                             ) {
-                                Text("⋮", color = tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                // Кнопки Готово / Удалить вверху рамки
+                                Row(
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.danger)
+                                            .clickable { onDeleteWidget(item.id) },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("✕", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(tokens.accent)
+                                            .clickable { onExitWidgetEdit() },
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("✓", color = tokens.accentContrast, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                }
+
+                                // Правая ручка растягивания
+                                WidgetResizeHandle(
+                                    tokens = tokens,
+                                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 2.dp),
+                                    isHorizontalEdge = false
+                                ) { dx, _, isEnd ->
+                                    if (!isEnd) {
+                                        deltaRightPx = (deltaRightPx + dx).coerceIn(-(wSpanC - 1) * cellWPx, (cols - baseCol - wSpanC) * cellWPx)
+                                    } else {
+                                        val dCols = (deltaRightPx / cellWPx).roundToInt()
+                                        deltaRightPx = 0f
+                                        onUpdateWidgetGeometry(item.id, baseCol, baseRow, wSpanC + dCols, wSpanR)
+                                    }
+                                }
+
+                                // Левая ручка растягивания
+                                WidgetResizeHandle(
+                                    tokens = tokens,
+                                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (-2).dp),
+                                    isHorizontalEdge = false
+                                ) { dx, _, isEnd ->
+                                    if (!isEnd) {
+                                        deltaLeftPx = (deltaLeftPx + dx).coerceIn(-baseCol * cellWPx, (wSpanC - 1) * cellWPx)
+                                    } else {
+                                        val shiftC = (deltaLeftPx / cellWPx).roundToInt()
+                                        deltaLeftPx = 0f
+                                        onUpdateWidgetGeometry(item.id, baseCol + shiftC, baseRow, wSpanC - shiftC, wSpanR)
+                                    }
+                                }
+
+                                // Нижняя ручка растягивания
+                                WidgetResizeHandle(
+                                    tokens = tokens,
+                                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 2.dp),
+                                    isHorizontalEdge = true
+                                ) { _, dy, isEnd ->
+                                    if (!isEnd) {
+                                        deltaBottomPx = (deltaBottomPx + dy).coerceIn(-(wSpanR - 1) * cellHPx, (rows - baseRow - wSpanR) * cellHPx)
+                                    } else {
+                                        val dRows = (deltaBottomPx / cellHPx).roundToInt()
+                                        deltaBottomPx = 0f
+                                        onUpdateWidgetGeometry(item.id, baseCol, baseRow, wSpanC, wSpanR + dRows)
+                                    }
+                                }
+
+                                // Верхняя ручка растягивания
+                                WidgetResizeHandle(
+                                    tokens = tokens,
+                                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-2).dp),
+                                    isHorizontalEdge = true
+                                ) { _, dy, isEnd ->
+                                    if (!isEnd) {
+                                        deltaTopPx = (deltaTopPx + dy).coerceIn(-baseRow * cellHPx, (wSpanR - 1) * cellHPx)
+                                    } else {
+                                        val shiftR = (deltaTopPx / cellHPx).roundToInt()
+                                        deltaTopPx = 0f
+                                        onUpdateWidgetGeometry(item.id, baseCol, baseRow + shiftR, wSpanC, wSpanR - shiftR)
+                                    }
+                                }
                             }
                         }
-                    } else {
+                    }
+                } else {
+                    var dragOffset by remember(item.id, baseOffset) { mutableStateOf(Offset.Zero) }
+                    var isDraggingThis by remember { mutableStateOf(false) }
+                    var itemRootCenter by remember { mutableStateOf<Offset?>(null) }
+                    val isFolderHover = hoveredFolderId == item.id
+
+                    val maxX = (canvasW - cellWPx).coerceAtLeast(0f)
+                    val maxY = (canvasH - cellHPx).coerceAtLeast(0f)
+                    val curX = (baseOffset.x + dragOffset.x).coerceIn(0f, maxX)
+                    val curY = (baseOffset.y + dragOffset.y).coerceIn(0f, maxY)
+
+                    Box(
+                        modifier = Modifier
+                            .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+                            .size(cellWDp, cellHDp)
+                            .zIndex(if (isDraggingThis) 10f else 1f)
+                            .scale(if (isDraggingThis) 1.1f else if (isFolderHover) 1.08f else 1f)
+                            .onGloballyPositioned { coords ->
+                                itemRootCenter = coords.boundsInRoot().center
+                            }
+                            .pointerInput(item.id, itemCoords, cols, rows) {
+                                var holdActionJob: kotlinx.coroutines.Job? = null
+                                var totalDragDist = 0f
+                                var cancelledForAction = false
+
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = {
+                                        cancelledForAction = false
+                                        totalDragDist = 0f
+                                        isDraggingThis = true
+                                        onDraggingChange(item.id)
+                                        DeviceStatsUtils.vibrate(context, 18)
+
+                                        holdActionJob?.cancel()
+                                        holdActionJob = scope.launch {
+                                            delay(420L)
+                                            if (isDraggingThis && totalDragDist < 16f) {
+                                                cancelledForAction = true
+                                                isDraggingThis = false
+                                                dragOffset = Offset.Zero
+                                                hoveredFolderId = null
+                                                onDraggingChange(null)
+                                                onItemLongAction(item)
+                                            }
+                                        }
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        if (cancelledForAction) return@detectDragGesturesAfterLongPress
+                                        change.consume()
+                                        dragOffset += dragAmount
+                                        totalDragDist += hypot(dragAmount.x, dragAmount.y)
+                                        if (totalDragDist > 16f) holdActionJob?.cancel()
+
+                                        val centerX = baseOffset.x + dragOffset.x + cellWPx / 2f
+                                        val centerY = baseOffset.y + dragOffset.y + cellHPx / 2f
+
+                                        val targetFolder = items.firstOrNull { other ->
+                                            other.id != item.id && other.type == "category" && run {
+                                                val oPos = itemCoords[other.id] ?: return@run false
+                                                val oCx = oPos.x + cellWPx / 2f
+                                                val oCy = oPos.y + cellHPx / 2f
+                                                hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
+                                            }
+                                        }
+                                        if (targetFolder?.id != hoveredFolderId) {
+                                            hoveredFolderId = targetFolder?.id
+                                            if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        holdActionJob?.cancel()
+                                        if (cancelledForAction) return@detectDragGesturesAfterLongPress
+                                        val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
+                                        val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
+                                        val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
+
+                                        isDraggingThis = false
+                                        dragOffset = Offset.Zero
+                                        hoveredFolderId = null
+                                        onDraggingChange(null)
+
+                                        when {
+                                            folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
+                                            totalDragDist > 8f -> onMovePosition(item.id, nx, ny)
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        holdActionJob?.cancel()
+                                        isDraggingThis = false
+                                        dragOffset = Offset.Zero
+                                        hoveredFolderId = null
+                                        onDraggingChange(null)
+                                    }
+                                )
+                            }
+                            .clickable { onItemClick(item, itemRootCenter) },
+                        contentAlignment = Alignment.Center
+                    ) {
                         DesktopTileContent(
                             item = item,
                             iconSize = fittedIconDp,
@@ -582,6 +693,39 @@ private fun FreeLauncherCanvas(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun WidgetResizeHandle(
+    tokens: NeuThemeTokens,
+    modifier: Modifier,
+    isHorizontalEdge: Boolean,
+    onDelta: (dx: Float, dy: Float, isEnd: Boolean) -> Unit
+) {
+    val w = if (isHorizontalEdge) 44.dp else 18.dp
+    val h = if (isHorizontalEdge) 18.dp else 44.dp
+    val pillW = if (isHorizontalEdge) 28.dp else 6.dp
+    val pillH = if (isHorizontalEdge) 6.dp else 28.dp
+    Box(
+        modifier = modifier
+            .size(w, h)
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDrag = { ch, amt -> ch.consume(); onDelta(amt.x, amt.y, false) },
+                    onDragEnd = { onDelta(0f, 0f, true) },
+                    onDragCancel = { onDelta(0f, 0f, true) }
+                )
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(pillW, pillH)
+                .clip(RoundedCornerShape(999.dp))
+                .background(tokens.accent)
+                .border(1.5.dp, Color.White, RoundedCornerShape(999.dp))
+        )
     }
 }
 

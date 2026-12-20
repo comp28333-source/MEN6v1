@@ -357,3 +357,37 @@ object ImageAndFileUtils {
         return if (kb >= 1024L) String.format("%.2f МБ", kb / 1024.0) else "$kb КБ"
     }
 }
+
+class LauncherAppWidgetHostView(context: Context) : android.appwidget.AppWidgetHostView(context) {
+    var onLongPressTrigger: (() -> Unit)? = null
+    private var downX = 0f
+    private var downY = 0f
+    private var triggered = false
+    private val touchSlop by lazy { android.view.ViewConfiguration.get(context).scaledTouchSlop }
+    private val uiHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val longPressTask = Runnable {
+        triggered = true
+        onLongPressTrigger?.invoke()
+    }
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                triggered = false
+                downX = ev.x
+                downY = ev.y
+                uiHandler.removeCallbacks(longPressTask)
+                uiHandler.postDelayed(longPressTask, 460L)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (kotlin.math.hypot((ev.x - downX).toDouble(), (ev.y - downY).toDouble()) > touchSlop) {
+                    uiHandler.removeCallbacks(longPressTask)
+                }
+            }
+            android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                uiHandler.removeCallbacks(longPressTask)
+            }
+        }
+        return triggered
+    }
+}
