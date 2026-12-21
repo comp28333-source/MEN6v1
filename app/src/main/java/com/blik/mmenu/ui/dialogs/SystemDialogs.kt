@@ -263,7 +263,11 @@ fun ActionSheetModal(
             }
 
             if (item.type == "widget") {
-                SheetActionBtn("📐 Изменить размер (Ш×В)", tokens) {
+                SheetActionBtn("✋ Переместить / Растянуть на экране", tokens) {
+                    onDismiss()
+                    vm.activeWidgetEditId.value = item.id
+                }
+                SheetActionBtn("📐 Задать размер цифрами", tokens) {
                     onDismiss()
                     vm.editingWidgetId.value = item.id
                 }
@@ -465,78 +469,73 @@ fun ExportModal(
 fun ImportModal(
     vm: MenuViewModel,
     tokens: NeuThemeTokens,
-    pickedFileInfo: Pair<String, String>?,
+    pickedFilePayload: Pair<String, String>?,
     isImporting: Boolean,
     onClearPickedFile: () -> Unit,
     onRequestPickFile: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    var smallManualText by remember { mutableStateOf("") }
-    var bufferedPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var manualText by remember { mutableStateOf("") }
+    var largeBufferPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
 
-    LaunchedEffect(pickedFileInfo) {
-        if (pickedFileInfo != null) {
-            bufferedPayload = pickedFileInfo
-            smallManualText = ""
+    LaunchedEffect(pickedFilePayload) {
+        if (pickedFilePayload != null) {
+            largeBufferPayload = pickedFilePayload
+            manualText = ""
             onClearPickedFile()
         }
     }
 
+    val activeLarge = largeBufferPayload
+
     NeuModalDialog("ИМПОРТ КОНФИГУРАЦИИ / БЛОКА", tokens, onDismiss = { if (!isImporting) onDismiss() }) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                NeuActionPill("📁 Файл .json / .html", tokens, modifier = Modifier.weight(1f), onClick = {
+                NeuActionPill("📁 Выбрать файл", tokens, modifier = Modifier.weight(1f), onClick = {
                     if (!isImporting) onRequestPickFile()
                 })
                 NeuActionPill("📋 Из буфера", tokens, modifier = Modifier.weight(1f)) {
-                    if (isImporting) return@NeuActionPill
-                    val clip = ImageAndFileUtils.readFromClipboard(context)
-                    if (clip.isNullOrBlank()) {
-                        vm.showToast("Буфер обмена пуст")
-                    } else if (clip.length > 2500) {
-                        bufferedPayload = "Буфер обмена" to clip
-                        smallManualText = ""
-                        vm.showToast("Данные из буфера готовы к загрузке")
-                    } else {
-                        bufferedPayload = null
-                        smallManualText = clip
+                    if (!isImporting) {
+                        val clip = ImageAndFileUtils.readFromClipboard(context)
+                        if (clip.isNullOrBlank()) {
+                            vm.showToast("Буфер обмена пуст")
+                        } else if (clip.length > 6000) {
+                            largeBufferPayload = "Буфер обмена" to clip
+                            manualText = ""
+                        } else {
+                            largeBufferPayload = null
+                            manualText = clip
+                        }
                     }
                 }
             }
 
-            if (bufferedPayload != null) {
-                val (label, data) = bufferedPayload!!
-                val sizeLbl = ImageAndFileUtils.formatBytes(data.toByteArray(Charsets.UTF_8).size.toLong())
+            if (activeLarge != null) {
+                val (srcLabel, contentStr) = activeLarge
+                val kbSize = ImageAndFileUtils.formatBytes(contentStr.toByteArray(Charsets.UTF_8).size.toLong())
                 Row(
                     modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(label, color = tokens.accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text("Размер: $sizeLbl • Готово к быстрому импорту", color = tokens.textMuted, fontSize = 11.sp)
+                        Text("📄 $srcLabel", color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text("Размер: $kbSize • готово к загрузке", color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
-                    NeuActionPill("Сброс", tokens) { bufferedPayload = null }
+                    NeuActionPill("✕", tokens) { largeBufferPayload = null }
                 }
             } else {
-                NeuSectionLabel("ИЛИ ВСТАВЬТЕ НЕБОЛЬШОЙ JSON / HTML", tokens)
+                NeuSectionLabel("ИЛИ ВВЕДИТЕ JSON / HTML ВРУЧНУЮ", tokens)
                 Box(
                     modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp, max = 180.dp).neuInset(tokens).padding(10.dp)
                 ) {
-                    if (smallManualText.isEmpty()) {
-                        Text("Нажмите «Файл» или «Из буфера» для быстрого импорта...", color = tokens.textMuted.copy(alpha = 0.6f), fontSize = 12.sp)
+                    if (manualText.isEmpty()) {
+                        Text("{\"settings\": ...} или <!DOCTYPE html>...", color = tokens.textMuted.copy(alpha = 0.6f), fontSize = 12.sp)
                     }
                     BasicTextField(
-                        value = smallManualText,
-                        onValueChange = {
-                            if (it.length > 3500) {
-                                bufferedPayload = "Вставленный текст" to it
-                                smallManualText = ""
-                            } else {
-                                smallManualText = it
-                            }
-                        },
+                        value = manualText,
+                        onValueChange = { manualText = it },
                         textStyle = TextStyle(color = tokens.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
                         cursorBrush = SolidColor(tokens.accent),
                         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
@@ -551,10 +550,11 @@ fun ImportModal(
                     isPrimary = true,
                     modifier = Modifier.weight(1f)
                 ) {
-                    if (isImporting) return@NeuActionPill
-                    val payload = bufferedPayload?.second ?: smallManualText
-                    val targetParent = if (vm.showSettingsModal.value) vm.manageParentId.value else vm.getActiveCategory()?.id
-                    vm.importRawContent(payload, targetParent)
+                    if (!isImporting) {
+                        val payload = activeLarge?.second ?: manualText
+                        val targetParent = if (vm.showSettingsModal.value) vm.manageParentId.value else vm.getActiveCategory()?.id
+                        vm.importRawContent(payload, targetParent)
+                    }
                 }
                 NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f)) {
                     if (!isImporting) onDismiss()
