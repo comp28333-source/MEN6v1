@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -87,6 +88,7 @@ fun DesktopScreen(
     var showDesktopAddModal by remember { mutableStateOf(false) }
     var draggingItemId by remember { mutableStateOf<String?>(null) }
     val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
+    val moveOnDesktopItemId by vm.moveOnDesktopItemId.collectAsState()
 
     val pinnedItems = remember(settings.pinnedIds, allItems) {
         settings.pinnedIds.mapNotNull { pid -> allItems.find { it.id == pid && it.visible } }
@@ -242,6 +244,7 @@ fun DesktopScreen(
                                 openWindowIds = openWindowIds,
                                 draggingItemId = draggingItemId,
                                 activeWidgetEditId = activeWidgetEditId,
+                                moveOnDesktopItemId = moveOnDesktopItemId,
                                 isLockedFn = { vm.isItemLocked(it) },
                                 widgetViewFactory = widgetViewFactory,
                                 onDraggingChange = { draggingItemId = it },
@@ -260,7 +263,8 @@ fun DesktopScreen(
                                     vm.updateWidgetGeometryAndShiftIcons(wId, nc, nr, sc, sr)
                                 },
                                 onFinishWidgetEdit = { vm.activeWidgetEditId.value = null },
-                                onDeleteWidget = { wId -> vm.deleteItemById(wId) }
+                                onDeleteWidget = { wId -> vm.deleteItemById(wId) },
+                                onTapPlaceMove = { nx, ny -> moveOnDesktopItemId?.let { id -> vm.updateItemPosition(id, nx, ny, settings.snapToGrid); vm.moveOnDesktopItemId.value = null } }
                             )
                         }
                     }
@@ -332,6 +336,7 @@ private fun FreeLauncherCanvas(
     openWindowIds: Set<String>,
     draggingItemId: String?,
     activeWidgetEditId: String?,
+    moveOnDesktopItemId: String?,
     isLockedFn: (MenuItem) -> Boolean,
     widgetViewFactory: (MenuItem) -> View?,
     onDraggingChange: (String?) -> Unit,
@@ -341,7 +346,8 @@ private fun FreeLauncherCanvas(
     onDropIntoFolder: (String, MenuItem) -> Unit,
     onWidgetGeometryChange: (String, Int, Int, Int, Int) -> Unit,
     onFinishWidgetEdit: () -> Unit,
-    onDeleteWidget: (String) -> Unit
+    onDeleteWidget: (String) -> Unit,
+    onTapPlaceMove: (Float, Float) -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -365,7 +371,7 @@ private fun FreeLauncherCanvas(
             (cellHDp - 22.dp).coerceAtLeast(26.dp)
         )
 
-        if ((draggingItemId != null || activeWidgetEditId != null) && settings.snapToGrid) {
+        if ((draggingItemId != null || activeWidgetEditId != null || moveOnDesktopItemId != null) && settings.snapToGrid) {
             val gridLineColor = tokens.accent.copy(alpha = 0.24f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 for (c in 0..cols) {
@@ -377,6 +383,23 @@ private fun FreeLauncherCanvas(
                     drawLine(gridLineColor, Offset(0f, y), Offset(canvasW, y), strokeWidth = 1.dp.toPx())
                 }
             }
+        }
+
+        if (moveOnDesktopItemId != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(20f)
+                    .pointerInput(moveOnDesktopItemId, canvasW, canvasH) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            val nx = (down.position.x / canvasW).coerceIn(0f, 0.96f)
+                            val ny = (down.position.y / canvasH).coerceIn(0f, 0.96f)
+                            onTapPlaceMove(nx, ny)
+                        }
+                    }
+            )
         }
 
         val itemCoords = remember(items, canvasW, canvasH, cols, rows) {
@@ -562,12 +585,12 @@ private fun FreeLauncherCanvas(
                         }
                     }
                 } else {
+                    val isMoveHighlighted = moveOnDesktopItemId == item.id
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
+                            .offset { IntOffset(baseOffset.x.roundToInt(), baseOffset.y.roundToInt()) }
                             .size(boxWDp, boxHDp)
-                            .zIndex(if (isDraggingThis) 10f else 1f)
-                            .scale(if (isDraggingThis) 1.12f else if (isFolderHover) 1.08f else 1f)
+                            .zIndex(if (isDraggingThis || isMoveHighlighted) 10f else 1f)
                             .onGloballyPositioned { coords -> itemRootCenter = coords.boundsInRoot().center }
                             .pointerInput(item.id) {
                                 val slop = viewConfiguration.touchSlop
@@ -601,16 +624,16 @@ private fun FreeLauncherCanvas(
                                         return@awaitEachGesture
                                     }
 
-                                    // 200ms удержания: активируем перетаскивание + таймер на контекстное меню
+                                    // 200ms удержания: иконка приподнимается, можно сразу тащить или дождаться меню
                                     isDraggingThis = true
                                     onDraggingChange(item.id)
-                                    DeviceStatsUtils.vibrate(context, 15)
+                                    DeviceStatsUtils.vibrate(context, 16)
 
-                                    var totalDrag = 0f
+                                    var maxDist = 0f
                                     var menuOpened = false
                                     val menuJob = scope.launch {
-                                        delay(380L)
-                                        if (totalDrag < slop * 1.4f) {
+                                        delay(550L)
+                                        if (maxDist < slop * 1.4f) {
                                             menuOpened = true
                                             isDraggingThis = false
                                             dragOffset = Offset.Zero
@@ -626,27 +649,29 @@ private fun FreeLauncherCanvas(
                                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                                             ch.consume()
                                             if (!ch.pressed) break
-                                            val delta = ch.positionChange()
-                                            if (delta != Offset.Zero && !menuOpened) {
-                                                dragOffset += delta
-                                                totalDrag += delta.getDistance()
-                                                if (totalDrag >= slop * 1.4f) menuJob.cancel()
-
-                                                val cW = curCellWPx
-                                                val cH = curCellHPx
-                                                val centerX = curBaseOffset.x + dragOffset.x + cW / 2f
-                                                val centerY = curBaseOffset.y + dragOffset.y + cH / 2f
-                                                val targetFolder = curItems.firstOrNull { other ->
-                                                    other.id != item.id && other.type == "category" && run {
-                                                        val oPos = curCoords[other.id] ?: return@run false
-                                                        val oCx = oPos.x + cW / 2f
-                                                        val oCy = oPos.y + cH / 2f
-                                                        hypot(centerX - oCx, centerY - oCy) < minOf(cW, cH) * 0.44f
+                                            if (!menuOpened) {
+                                                val diff = ch.position - down.position
+                                                val dist = diff.getDistance()
+                                                if (dist > maxDist) maxDist = dist
+                                                if (maxDist >= slop * 1.4f) {
+                                                    menuJob.cancel()
+                                                    dragOffset = diff
+                                                    val cW = curCellWPx
+                                                    val cH = curCellHPx
+                                                    val centerX = curBaseOffset.x + dragOffset.x + cW / 2f
+                                                    val centerY = curBaseOffset.y + dragOffset.y + cH / 2f
+                                                    val targetFolder = curItems.firstOrNull { other ->
+                                                        other.id != item.id && other.type == "category" && run {
+                                                            val oPos = curCoords[other.id] ?: return@run false
+                                                            val oCx = oPos.x + cW / 2f
+                                                            val oCy = oPos.y + cH / 2f
+                                                            hypot(centerX - oCx, centerY - oCy) < minOf(cW, cH) * 0.44f
+                                                        }
                                                     }
-                                                }
-                                                if (targetFolder?.id != hoveredFolderId) {
-                                                    hoveredFolderId = targetFolder?.id
-                                                    if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
+                                                    if (targetFolder?.id != hoveredFolderId) {
+                                                        hoveredFolderId = targetFolder?.id
+                                                        if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
+                                                    }
                                                 }
                                             }
                                         }
@@ -656,13 +681,15 @@ private fun FreeLauncherCanvas(
                                             val folderTarget = hoveredFolderId?.let { fId -> curItems.find { it.id == fId } }
                                             val nx = ((curBaseOffset.x + dragOffset.x) / curCanvasW).coerceIn(0f, 0.96f)
                                             val ny = ((curBaseOffset.y + dragOffset.y) / curCanvasH).coerceIn(0f, 0.96f)
+                                            val movedEnough = maxDist >= slop * 1.4f
                                             isDraggingThis = false
                                             dragOffset = Offset.Zero
                                             hoveredFolderId = null
                                             onDraggingChange(null)
                                             when {
                                                 folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
-                                                totalDrag > 6f -> onMovePosition(item.id, nx, ny)
+                                                movedEnough -> onMovePosition(item.id, nx, ny)
+                                                else -> onItemLongAction(item)
                                             }
                                         } else {
                                             isDraggingThis = false
@@ -672,6 +699,13 @@ private fun FreeLauncherCanvas(
                                         }
                                     }
                                 }
+                            }
+                            .graphicsLayer {
+                                translationX = dragOffset.x
+                                translationY = dragOffset.y
+                                val sc = if (isDraggingThis) 1.12f else if (isFolderHover || isMoveHighlighted) 1.08f else 1f
+                                scaleX = sc
+                                scaleY = sc
                             },
                         contentAlignment = Alignment.Center
                     ) {
