@@ -305,13 +305,6 @@ fun ActionSheetModal(
                 }
             }
 
-            if (item.parentId == null && item.type != "widget") {
-                SheetActionBtn("✋ Переместить на экране", tokens) {
-                    onDismiss()
-                    vm.moveOnDesktopItemId.value = item.id
-                    vm.showToast("Нажмите на нужное место рабочего стола")
-                }
-            }
             SheetActionBtn("📁 Переместить в папку...", tokens) {
                 onDismiss()
                 vm.moveTargetItemId.value = item.id

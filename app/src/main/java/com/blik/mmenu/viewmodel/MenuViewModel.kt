@@ -122,7 +122,6 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val showImportModal = MutableStateFlow(false)
     val isImporting = MutableStateFlow(false)
     val activeWidgetEditId = MutableStateFlow<String?>(null)
-    val moveOnDesktopItemId = MutableStateFlow<String?>(null)
     val folderOrigin = MutableStateFlow<Offset?>(null)
     val isFolderClosing = MutableStateFlow(false)
 
