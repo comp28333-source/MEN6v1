@@ -201,7 +201,10 @@ object DeviceStatsUtils {
 }
 
 object AppLauncherUtils {
-    private val appIconCache = LruCache<String, ImageBitmap>(180)
+    private val appIconCache = LruCache<String, ImageBitmap>(420)
+
+    fun getCachedAppIcon(packageName: String): ImageBitmap? =
+        if (packageName.isBlank()) null else appIconCache.get(packageName)
 
     fun loadInstalledApps(context: Context): List<InstalledAppInfo> {
         val pm = context.packageManager
@@ -226,7 +229,7 @@ object AppLauncherUtils {
         appIconCache.get(packageName)?.let { return it }
         return runCatching {
             val drawable = context.packageManager.getApplicationIcon(packageName)
-            val bmp = drawable.toBitmap(144, 144, Bitmap.Config.ARGB_8888).asImageBitmap()
+            val bmp = drawable.toBitmap(96, 96, Bitmap.Config.ARGB_8888).asImageBitmap()
             appIconCache.put(packageName, bmp)
             bmp
         }.getOrNull()

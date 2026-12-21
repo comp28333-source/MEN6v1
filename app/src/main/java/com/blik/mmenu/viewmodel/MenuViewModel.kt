@@ -175,7 +175,11 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
                 _isLockedScreen.value = true
             }
             refreshStorageStats()
-            runCatching { _installedApps.value = AppLauncherUtils.loadInstalledApps(getApplication()) }
+            runCatching {
+                val apps = AppLauncherUtils.loadInstalledApps(getApplication())
+                _installedApps.value = apps
+                apps.take(120).forEach { AppLauncherUtils.getAppIconBitmap(getApplication(), it.packageName) }
+            }
         }
     }
 
@@ -616,6 +620,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
                 _installedApps.value = apps
                 _appsLoading.value = false
             }
+            apps.forEach { AppLauncherUtils.getAppIconBitmap(getApplication(), it.packageName) }
         }
     }
 

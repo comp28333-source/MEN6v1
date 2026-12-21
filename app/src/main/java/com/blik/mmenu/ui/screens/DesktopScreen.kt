@@ -53,6 +53,7 @@ import com.blik.mmenu.model.EffectiveSettings
 import com.blik.mmenu.model.MenuItem
 import com.blik.mmenu.model.MenuSettings
 import com.blik.mmenu.ui.components.*
+import com.blik.mmenu.ui.dialogs.NeuModalDialog
 import com.blik.mmenu.ui.theme.NeuThemeTokens
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
@@ -83,7 +84,7 @@ fun DesktopScreen(
         allItems.filter { it.visible && it.parentId == null }
     }
 
-    var showQuickAddBar by remember { mutableStateOf(false) }
+    var showDesktopAddModal by remember { mutableStateOf(false) }
     var draggingItemId by remember { mutableStateOf<String?>(null) }
     val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
@@ -96,10 +97,10 @@ fun DesktopScreen(
     }
 
     val anyTopBtnVisible = settings.showSearchBtn || settings.showLockBtn || settings.showThemeBtn || settings.showSettingsBtn
-    val bottomEdgePx = with(density) { 92.dp.toPx() }
-    val swipeThresholdPx = with(density) { 64.dp.toPx() }
+    val bottomEdgePx = with(density) { 88.dp.toPx() }
+    val swipeThresholdPx = with(density) { 60.dp.toPx() }
 
-    BoxWithConstraints(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .pointerInput(settings.appDrawerSwipeUp) {
@@ -181,64 +182,26 @@ fun DesktopScreen(
                 }
             }
 
-            if (showQuickAddBar) {
-                Row(
+            // Область рабочего стола: слой пустого фона (для добавления) лежит ОТДЕЛЬНО ПОД иконками, чтобы не перехватывать зажатие иконок!
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .neuRaised(tokens, depthScale = 0.75f)
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f)) {
-                        showQuickAddBar = false
-                        vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true
-                    }
-                    NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
-                        showQuickAddBar = false
-                        vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true
-                    }
-                    NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f)) {
-                        showQuickAddBar = false
-                        vm.appPickerParentId.value = null
-                        if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
-                        vm.showAppPicker.value = true
-                    }
-                    NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f)) {
-                        showQuickAddBar = false
-                        vm.loadInstalledWidgetsAsync()
-                        vm.showWidgetPicker.value = true
-                    }
-                    NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens, size = 32.dp) {
-                        showQuickAddBar = false; vm.showSettingsModal.value = true
-                    }
-                    NeuCircleIconButton(Icons.Rounded.Close, "Скрыть", tokens, size = 32.dp) {
-                        showQuickAddBar = false
-                    }
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .combinedClickable(
-                        indication = null,
-                        interactionSource = remember { MutableInteractionSource() },
-                        onClick = {
-                            if (showQuickAddBar) showQuickAddBar = false
-                            if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null
-                        },
-                        onLongClick = {
-                            if (activeWidgetEditId != null) {
-                                vm.activeWidgetEditId.value = null
-                            } else {
-                                DeviceStatsUtils.vibrate(context, 18)
-                                showQuickAddBar = !showQuickAddBar
+                        .fillMaxSize()
+                        .combinedClickable(
+                            indication = null,
+                            interactionSource = remember { MutableInteractionSource() },
+                            onClick = { if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null },
+                            onLongClick = {
+                                if (activeWidgetEditId != null) {
+                                    vm.activeWidgetEditId.value = null
+                                } else {
+                                    DeviceStatsUtils.vibrate(context, 18)
+                                    showDesktopAddModal = true
+                                }
                             }
-                        }
-                    )
-            ) {
+                        )
+                )
+
                 if (rootItems.isEmpty()) {
                     EmptyDesktopView(
                         tokens = tokens,
@@ -329,6 +292,36 @@ fun DesktopScreen(
             }
         }
     }
+
+    if (showDesktopAddModal) {
+        NeuModalDialog("ДОБАВИТЬ НА РАБОЧИЙ СТОЛ", tokens, onDismiss = { showDesktopAddModal = false }) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                NeuActionPill("📁 Новая папка", tokens, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true
+                }
+                NeuActionPill("🧩 Новый HTML-блок", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true
+                }
+                NeuActionPill("📱 Android-приложение", tokens, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    vm.appPickerParentId.value = null
+                    if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
+                    vm.showAppPicker.value = true
+                }
+                NeuActionPill("🖼 Android-виджет", tokens, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    vm.loadInstalledWidgetsAsync()
+                    vm.showWidgetPicker.value = true
+                }
+                NeuActionPill("⚙ Настройки blLauncher", tokens, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    vm.showSettingsModal.value = true
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -386,14 +379,12 @@ private fun FreeLauncherCanvas(
             }
         }
 
-        // Расчёт координат с защитой от наложений между любыми иконками и виджетами
         val itemCoords = remember(items, canvasW, canvasH, cols, rows) {
             val stepX = 1f / cols
             val stepY = 1f / rows
             val used = mutableSetOf<Pair<Int, Int>>()
             val coords = mutableMapOf<String, Offset>()
 
-            // Сначала закрепляем виджеты
             items.filter { it.type == "widget" }.forEach { w ->
                 val c0 = if (w.posX >= 0f) (w.posX / stepX).roundToInt().coerceIn(0, (cols - w.spanCols).coerceAtLeast(0)) else 0
                 val r0 = if (w.posY >= 0f) (w.posY / stepY).roundToInt().coerceIn(0, (rows - w.spanRows).coerceAtLeast(0)) else 0
@@ -405,7 +396,6 @@ private fun FreeLauncherCanvas(
                 coords[w.id] = Offset(c0 * cellWPx, r0 * cellHPx)
             }
 
-            // Затем иконки и папки (если ячейка занята — ставим в ближайшую свободную!)
             items.filter { it.type != "widget" }.forEach { item ->
                 if (!settings.snapToGrid && item.posX >= 0f && item.posY >= 0f) {
                     coords[item.id] = Offset(item.posX.coerceIn(0f, 0.92f) * canvasW, item.posY.coerceIn(0f, 0.92f) * canvasH)
@@ -434,14 +424,22 @@ private fun FreeLauncherCanvas(
             coords
         }
 
-        val currentItemCoords by rememberUpdatedState(itemCoords)
+        // Актуальные ссылки через rememberUpdatedState, чтобы pointerInput(item.id) НИКОГДА не сбрасывался в процессе жеста!
+        val curCoords by rememberUpdatedState(itemCoords)
+        val curItems by rememberUpdatedState(items)
+        val curCols by rememberUpdatedState(cols)
+        val curRows by rememberUpdatedState(rows)
+        val curCanvasW by rememberUpdatedState(canvasW)
+        val curCanvasH by rememberUpdatedState(canvasH)
+        val curCellWPx by rememberUpdatedState(cellWPx)
+        val curCellHPx by rememberUpdatedState(cellHPx)
 
         items.forEach { item ->
             key(item.id) {
                 val baseOffset = itemCoords[item.id] ?: Offset.Zero
-                val currentBaseOffset by rememberUpdatedState(baseOffset)
-                var dragOffset by remember(item.id, baseOffset) { mutableStateOf(Offset.Zero) }
-                var isDraggingThis by remember { mutableStateOf(false) }
+                val curBaseOffset by rememberUpdatedState(baseOffset)
+                var dragOffset by remember(item.id) { mutableStateOf(Offset.Zero) }
+                var isDraggingThis by remember(item.id) { mutableStateOf(false) }
                 var itemRootCenter by remember { mutableStateOf<Offset?>(null) }
                 val isFolderHover = hoveredFolderId == item.id
 
@@ -492,7 +490,6 @@ private fun FreeLauncherCanvas(
                             }
                         )
 
-                        // Интерактивная рамка перемещения и растягивания виджета за любой край!
                         if (isEditingThisWidget) {
                             val curCol = (baseOffset.x / cellWPx).roundToInt().coerceIn(0, cols - 1)
                             val curRow = (baseOffset.y / cellHPx).roundToInt().coerceIn(0, rows - 1)
@@ -500,14 +497,14 @@ private fun FreeLauncherCanvas(
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .background(tokens.accent.copy(alpha = 0.10f), RoundedCornerShape(tokens.radiusDp))
+                                    .background(tokens.accent.copy(alpha = 0.12f), RoundedCornerShape(tokens.radiusDp))
                                     .border(2.5.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp))
                                     .pointerInput(item.id, cols, rows, cellWPx, cellHPx) {
                                         detectDragGestures(
                                             onDrag = { ch, amt -> ch.consume(); dragOffset += amt },
                                             onDragEnd = {
-                                                val nc = ((currentBaseOffset.x + dragOffset.x) / cellWPx).roundToInt()
-                                                val nr = ((currentBaseOffset.y + dragOffset.y) / cellHPx).roundToInt()
+                                                val nc = ((curBaseOffset.x + dragOffset.x) / curCellWPx).roundToInt()
+                                                val nr = ((curBaseOffset.y + dragOffset.y) / curCellHPx).roundToInt()
                                                 dragOffset = Offset.Zero
                                                 onWidgetGeometryChange(item.id, nc, nr, wSpanC, wSpanR)
                                             },
@@ -515,7 +512,6 @@ private fun FreeLauncherCanvas(
                                         )
                                     }
                             ) {
-                                // Кнопки Готово / Удалить в верхнем углу
                                 Row(
                                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -530,32 +526,21 @@ private fun FreeLauncherCanvas(
                                     ) { Icon(Icons.Rounded.Close, "Удалить", tint = Color.White, modifier = Modifier.size(16.dp)) }
                                 }
 
-                                // Правая ручка растягивания
-                                WidgetEdgeHandle(
-                                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 6.dp),
-                                    tokens = tokens,
+                                WidgetEdgeHandle(Modifier.align(Alignment.CenterEnd).offset(x = 6.dp), tokens,
                                     onDrag = { d -> resizeRightPx += d.x },
                                     onDragEnd = {
                                         val deltaC = (resizeRightPx / cellWPx).roundToInt()
                                         resizeRightPx = 0f
                                         onWidgetGeometryChange(item.id, curCol, curRow, (wSpanC + deltaC).coerceIn(1, cols - curCol), wSpanR)
-                                    }
-                                )
-                                // Нижняя ручка растягивания
-                                WidgetEdgeHandle(
-                                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 6.dp),
-                                    tokens = tokens,
+                                    })
+                                WidgetEdgeHandle(Modifier.align(Alignment.BottomCenter).offset(y = 6.dp), tokens,
                                     onDrag = { d -> resizeBottomPx += d.y },
                                     onDragEnd = {
                                         val deltaR = (resizeBottomPx / cellHPx).roundToInt()
                                         resizeBottomPx = 0f
                                         onWidgetGeometryChange(item.id, curCol, curRow, wSpanC, (wSpanR + deltaR).coerceIn(1, rows - curRow))
-                                    }
-                                )
-                                // Левая ручка растягивания
-                                WidgetEdgeHandle(
-                                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (-6).dp),
-                                    tokens = tokens,
+                                    })
+                                WidgetEdgeHandle(Modifier.align(Alignment.CenterStart).offset(x = (-6).dp), tokens,
                                     onDrag = { d -> resizeLeftPx += d.x },
                                     onDragEnd = {
                                         val deltaC = (resizeLeftPx / cellWPx).roundToInt()
@@ -563,12 +548,8 @@ private fun FreeLauncherCanvas(
                                         val newSpanC = (wSpanC - (newC - curCol)).coerceAtLeast(1)
                                         resizeLeftPx = 0f
                                         onWidgetGeometryChange(item.id, newC, curRow, newSpanC, wSpanR)
-                                    }
-                                )
-                                // Верхняя ручка растягивания
-                                WidgetEdgeHandle(
-                                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-6).dp),
-                                    tokens = tokens,
+                                    })
+                                WidgetEdgeHandle(Modifier.align(Alignment.TopCenter).offset(y = (-6).dp), tokens,
                                     onDrag = { d -> resizeTopPx += d.y },
                                     onDragEnd = {
                                         val deltaR = (resizeTopPx / cellHPx).roundToInt()
@@ -576,28 +557,26 @@ private fun FreeLauncherCanvas(
                                         val newSpanR = (wSpanR - (newR - curRow)).coerceAtLeast(1)
                                         resizeTopPx = 0f
                                         onWidgetGeometryChange(item.id, curCol, newR, wSpanC, newSpanR)
-                                    }
-                                )
+                                    })
                             }
                         }
                     }
                 } else {
-                    // Иконка / Папка / Блок с единым awaitEachGesture (ноль конфликтов тап/перетаскивание/меню!)
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
                             .size(boxWDp, boxHDp)
                             .zIndex(if (isDraggingThis) 10f else 1f)
-                            .scale(if (isDraggingThis) 1.1f else if (isFolderHover) 1.08f else 1f)
+                            .scale(if (isDraggingThis) 1.12f else if (isFolderHover) 1.08f else 1f)
                             .onGloballyPositioned { coords -> itemRootCenter = coords.boundsInRoot().center }
-                            .pointerInput(item.id, cols, rows, canvasW, canvasH) {
+                            .pointerInput(item.id) {
                                 val slop = viewConfiguration.touchSlop
                                 awaitEachGesture {
                                     val down = awaitFirstDown(requireUnconsumed = false)
                                     var movedEarly = false
                                     var releasedEarly = false
 
-                                    val timed = withTimeoutOrNull(230L) {
+                                    val timed = withTimeoutOrNull(200L) {
                                         while (true) {
                                             val ev = awaitPointerEvent()
                                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: continue
@@ -622,15 +601,16 @@ private fun FreeLauncherCanvas(
                                         return@awaitEachGesture
                                     }
 
+                                    // 200ms удержания: активируем перетаскивание + таймер на контекстное меню
                                     isDraggingThis = true
                                     onDraggingChange(item.id)
-                                    DeviceStatsUtils.vibrate(context, 16)
+                                    DeviceStatsUtils.vibrate(context, 15)
 
                                     var totalDrag = 0f
                                     var menuOpened = false
                                     val menuJob = scope.launch {
-                                        delay(420L)
-                                        if (totalDrag < slop * 1.35f) {
+                                        delay(380L)
+                                        if (totalDrag < slop * 1.4f) {
                                             menuOpened = true
                                             isDraggingThis = false
                                             dragOffset = Offset.Zero
@@ -644,41 +624,38 @@ private fun FreeLauncherCanvas(
                                         while (true) {
                                             val ev = awaitPointerEvent()
                                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                            if (!ch.pressed) {
-                                                ch.consume()
-                                                break
-                                            }
+                                            ch.consume()
+                                            if (!ch.pressed) break
                                             val delta = ch.positionChange()
-                                            if (delta != Offset.Zero) {
-                                                ch.consume()
-                                                if (!menuOpened) {
-                                                    dragOffset += delta
-                                                    totalDrag += delta.getDistance()
-                                                    if (totalDrag >= slop * 1.35f) menuJob.cancel()
+                                            if (delta != Offset.Zero && !menuOpened) {
+                                                dragOffset += delta
+                                                totalDrag += delta.getDistance()
+                                                if (totalDrag >= slop * 1.4f) menuJob.cancel()
 
-                                                    val centerX = currentBaseOffset.x + dragOffset.x + boxWPx / 2f
-                                                    val centerY = currentBaseOffset.y + dragOffset.y + boxHPx / 2f
-                                                    val targetFolder = items.firstOrNull { other ->
-                                                        other.id != item.id && other.type == "category" && run {
-                                                            val oPos = currentItemCoords[other.id] ?: return@run false
-                                                            val oCx = oPos.x + cellWPx / 2f
-                                                            val oCy = oPos.y + cellHPx / 2f
-                                                            hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
-                                                        }
+                                                val cW = curCellWPx
+                                                val cH = curCellHPx
+                                                val centerX = curBaseOffset.x + dragOffset.x + cW / 2f
+                                                val centerY = curBaseOffset.y + dragOffset.y + cH / 2f
+                                                val targetFolder = curItems.firstOrNull { other ->
+                                                    other.id != item.id && other.type == "category" && run {
+                                                        val oPos = curCoords[other.id] ?: return@run false
+                                                        val oCx = oPos.x + cW / 2f
+                                                        val oCy = oPos.y + cH / 2f
+                                                        hypot(centerX - oCx, centerY - oCy) < minOf(cW, cH) * 0.44f
                                                     }
-                                                    if (targetFolder?.id != hoveredFolderId) {
-                                                        hoveredFolderId = targetFolder?.id
-                                                        if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
-                                                    }
+                                                }
+                                                if (targetFolder?.id != hoveredFolderId) {
+                                                    hoveredFolderId = targetFolder?.id
+                                                    if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
                                                 }
                                             }
                                         }
                                     } finally {
                                         menuJob.cancel()
                                         if (!menuOpened && isDraggingThis) {
-                                            val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
-                                            val nx = ((currentBaseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
-                                            val ny = ((currentBaseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
+                                            val folderTarget = hoveredFolderId?.let { fId -> curItems.find { it.id == fId } }
+                                            val nx = ((curBaseOffset.x + dragOffset.x) / curCanvasW).coerceIn(0f, 0.96f)
+                                            val ny = ((curBaseOffset.y + dragOffset.y) / curCanvasH).coerceIn(0f, 0.96f)
                                             isDraggingThis = false
                                             dragOffset = Offset.Zero
                                             hoveredFolderId = null

@@ -160,8 +160,11 @@ fun MenuItemIconBox(
                 }
             }
             itemType == "app" && packageName.isNotBlank() -> {
-                val appBmp by produceState<ImageBitmap?>(initialValue = null, packageName) {
-                    value = withContext(Dispatchers.IO) { AppLauncherUtils.getAppIconBitmap(context, packageName) }
+                val cachedAppBmp = remember(packageName) { AppLauncherUtils.getCachedAppIcon(packageName) }
+                val appBmp by produceState<ImageBitmap?>(initialValue = cachedAppBmp, packageName) {
+                    if (value == null) {
+                        value = withContext(Dispatchers.IO) { AppLauncherUtils.getAppIconBitmap(context, packageName) }
+                    }
                 }
                 if (appBmp != null) {
                     Image(

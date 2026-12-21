@@ -114,9 +114,12 @@ fun AppDrawerOverlay(
                     modifier = Modifier.fillMaxSize()
                 ) {
                     items(filtered, key = { it.packageName }) { app ->
-                        val bmp by produceState<ImageBitmap?>(initialValue = null, app.packageName) {
-                            value = withContext(Dispatchers.IO) {
-                                AppLauncherUtils.getAppIconBitmap(context, app.packageName)
+                        val cachedBmp = remember(app.packageName) { AppLauncherUtils.getCachedAppIcon(app.packageName) }
+                        val bmp by produceState<ImageBitmap?>(initialValue = cachedBmp, app.packageName) {
+                            if (value == null) {
+                                value = withContext(Dispatchers.IO) {
+                                    AppLauncherUtils.getAppIconBitmap(context, app.packageName)
+                                }
                             }
                         }
                         Column(
