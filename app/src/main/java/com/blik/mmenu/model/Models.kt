@@ -181,7 +181,8 @@ data class ThemePalette(
     val lightAlpha: Float,
     val darkShadowColor: Color,
     val darkAlpha: Float,
-    val defaultAccent: String
+    val defaultAccent: String,
+    val renderStyle: String = "neu"
 )
 
 data class NeonPreset(
@@ -222,13 +223,21 @@ data class OpenWindowState(
 
 object AppPresets {
     val THEMES: Map<String, ThemePalette> = linkedMapOf(
-        "dark" to ThemePalette("dark", "Тёмная", true, "#181C23", "#202630", "#262D39", "#191E26", "#EEF2F7", "#8D99AB", Color(0x0DFFFFFF), Color.White, 0.06f, Color.Black, 0.60f, "#007aff"),
-        "light" to ThemePalette("light", "Светлая", false, "#E5EBF2", "#E8EDF4", "#DFE6EF", "#DDE4ED", "#283344", "#68778C", Color(0xA6FFFFFF), Color.White, 0.90f, Color(0xFFA6B3C6), 0.72f, "#007aff"),
-        "ocean" to ThemePalette("ocean", "Океан", true, "#101D2B", "#162739", "#1C3147", "#101E2C", "#E3F1FF", "#7EA2C4", Color(0x1478C3FF), Color(0xFF6EB9FF), 0.08f, Color(0xFF040A12), 0.68f, "#00b4d8"),
-        "emerald" to ThemePalette("emerald", "Изумруд", true, "#101E1A", "#162822", "#1C332C", "#101F1A", "#E3F7EE", "#81AB9A", Color(0x146EF0B9), Color(0xFF6EEBB4), 0.07f, Color(0xFF030C09), 0.68f, "#10b981"),
-        "amethyst" to ThemePalette("amethyst", "Аметист", true, "#191424", "#221B30", "#2A223B", "#181322", "#F1EBFF", "#9E8EC2", Color(0x14C8A5FF), Color(0xFFC39BFF), 0.08f, Color(0xFF080510), 0.68f, "#a855f7"),
-        "sand" to ThemePalette("sand", "Песок", false, "#EBE4DA", "#EFE9E0", "#E4DCD0", "#E2D9CD", "#3C3328", "#7C6F5E", Color(0xA6FFFCF5), Color(0xFFFFFCF6), 0.92f, Color(0xFFB9AD9C), 0.70f, "#d97706"),
-        "cyber" to ThemePalette("cyber", "Графит", true, "#101114", "#17181D", "#1E2027", "#111216", "#F4F4F8", "#858899", Color(0x0FFFFFFF), Color.White, 0.05f, Color.Black, 0.78f, "#f43f5e")
+        "dark" to ThemePalette("dark", "Тёмная", true, "#181C23", "#202630", "#262D39", "#191E26", "#EEF2F7", "#8D99AB", Color(0x0DFFFFFF), Color.White, 0.06f, Color.Black, 0.60f, "#007aff", "neu"),
+        "light" to ThemePalette("light", "Светлая", false, "#E5EBF2", "#E8EDF4", "#DFE6EF", "#DDE4ED", "#283344", "#68778C", Color(0xA6FFFFFF), Color.White, 0.90f, Color(0xFFA6B3C6), 0.72f, "#007aff", "neu"),
+        "aero" to ThemePalette("aero", "Aero Стекло", true, "#0E2238", "#183B5C", "#24547E", "#102840", "#F0F9FF", "#A7D4F2", Color(0x66FFFFFF), Color(0xFFA5F3FC), 0.25f, Color(0xFF020B14), 0.70f, "#38bdf8", "aero"),
+        "aero_light" to ThemePalette("aero_light", "Aero Светлый", false, "#CFE7F7", "#E6F4FC", "#D4ECF9", "#DAEAF5", "#0F2942", "#476C8A", Color(0xCCFFFFFF), Color.White, 0.95f, Color(0xFF6B9AC4), 0.55f, "#0284c7", "aero"),
+        "skeuo3d" to ThemePalette("skeuo3d", "3D Рельеф", true, "#1B1E24", "#2B303A", "#353B47", "#181B20", "#F8FAFC", "#9CA3AF", Color(0x38FFFFFF), Color.White, 0.18f, Color.Black, 0.85f, "#3b82f6", "3d"),
+        "skeuo3d_light" to ThemePalette("skeuo3d_light", "3D Светлый", false, "#D8DEE6", "#E7ECF2", "#D5DCE4", "#CFD7E0", "#1E293B", "#526071", Color(0xD9FFFFFF), Color.White, 0.95f, Color(0xFF8C9BB0), 0.75f, "#2563eb", "3d"),
+        "liquid" to ThemePalette("liquid", "Liquid Glass", true, "#0B111E", "#182338", "#22314F", "#101829", "#F8FAFC", "#94A3B8", Color(0x4DFFFFFF), Color(0xFFBAE6FD), 0.14f, Color.Black, 0.55f, "#60a5fa", "liquid"),
+        "brutal" to ThemePalette("brutal", "Необрутализм", false, "#F4F0E6", "#FFFDF7", "#FDE047", "#FFFFFF", "#111111", "#4B5563", Color(0xFF111111), Color.Transparent, 0f, Color(0xFF111111), 1f, "#ff3b30", "brutal"),
+        "synth" to ThemePalette("synth", "Synthwave", true, "#120824", "#1E0F3B", "#2C1654", "#160A2E", "#FCE7F3", "#C084FC", Color(0x88FF2E93), Color(0xFF00F0FF), 0.22f, Color(0xFFFF2E93), 0.45f, "#ff2e93", "synth"),
+        "monet" to ThemePalette("monet", "Material You", true, "#191C1A", "#232825", "#2D332F", "#1E221F", "#E1E3DF", "#9AA19B", Color(0x22A7F3D0), Color(0xFFA7F3D0), 0.05f, Color.Black, 0.35f, "#6ee7b7", "tonal"),
+        "ocean" to ThemePalette("ocean", "Океан", true, "#101D2B", "#162739", "#1C3147", "#101E2C", "#E3F1FF", "#7EA2C4", Color(0x1478C3FF), Color(0xFF6EB9FF), 0.08f, Color(0xFF040A12), 0.68f, "#00b4d8", "neu"),
+        "emerald" to ThemePalette("emerald", "Изумруд", true, "#101E1A", "#162822", "#1C332C", "#101F1A", "#E3F7EE", "#81AB9A", Color(0x146EF0B9), Color(0xFF6EEBB4), 0.07f, Color(0xFF030C09), 0.68f, "#10b981", "neu"),
+        "amethyst" to ThemePalette("amethyst", "Аметист", true, "#191424", "#221B30", "#2A223B", "#181322", "#F1EBFF", "#9E8EC2", Color(0x14C8A5FF), Color(0xFFC39BFF), 0.08f, Color(0xFF080510), 0.68f, "#a855f7", "neu"),
+        "sand" to ThemePalette("sand", "Песок", false, "#EBE4DA", "#EFE9E0", "#E4DCD0", "#E2D9CD", "#3C3328", "#7C6F5E", Color(0xA6FFFCF5), Color(0xFFFFFCF6), 0.92f, Color(0xFFB9AD9C), 0.70f, "#d97706", "neu"),
+        "cyber" to ThemePalette("cyber", "Графит", true, "#101114", "#17181D", "#1E2027", "#111216", "#F4F4F8", "#858899", Color(0x0FFFFFFF), Color.White, 0.05f, Color.Black, 0.78f, "#f43f5e", "neu")
     )
 
     val NEON_PRESETS = listOf(

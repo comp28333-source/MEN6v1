@@ -120,37 +120,61 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
     val stepX = 1f / cols
     val stepY = 1f / rows
     val targetItem = _items.value.find { it.id == itemId } ?: return
-    val finalX: Float
-    val finalY: Float
-    if (snap) {
-        var c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
-        var r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
-        if (targetItem.parentId == null && targetItem.type != "widget") {
-            val widgetCells = buildOccupiedCellSet(_items.value.filter { it.type == "widget" }, cols, rows, excludeId = itemId)
-            if (widgetCells.contains(c to r)) {
-                val allOccupied = buildOccupiedCellSet(_items.value, cols, rows, excludeId = itemId)
-                val free = findNearestFreeCell(c, r, cols, rows, allOccupied)
-                c = free.first
-                r = free.second
-            }
-        }
-        finalX = c * stepX
-        finalY = r * stepY
-    } else {
-        finalX = normX.coerceIn(0f, 1f - stepX * 0.7f)
-        finalY = normY.coerceIn(0f, 1f - stepY * 0.7f)
+
+    if (!snap) {
+        val fx = normX.coerceIn(0f, 1f - stepX * 0.7f)
+        val fy = normY.coerceIn(0f, 1f - stepY * 0.7f)
+        val updated = targetItem.copy(posX = fx, posY = fy)
+        _items.value = _items.value.map { if (it.id == itemId) updated else it }
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
+        return
     }
 
-    var changedItem: MenuItem? = null
-    _items.value = _items.value.map { it ->
-        if (it.id == itemId) {
-            changedItem = it.copy(posX = finalX, posY = finalY)
-            changedItem!!
-        } else it
+    var c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
+    var r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
+
+    if (targetItem.parentId == null && targetItem.type != "widget") {
+        val widgetCells = buildOccupiedCellSet(_items.value.filter { it.type == "widget" }, cols, rows, excludeId = itemId)
+        if (widgetCells.contains(c to r)) {
+            val allOccupied = buildOccupiedCellSet(_items.value, cols, rows, excludeId = itemId)
+            val free = findNearestFreeCell(c, r, cols, rows, allOccupied)
+            c = free.first
+            r = free.second
+        } else {
+            // Если на целевой ячейке уже стоит другая иконка — аккуратно меняем их местами (или сдвигаем её на свободное место)
+            val occupant = _items.value.firstOrNull { other ->
+                other.visible && other.parentId == null && other.id != itemId && other.type != "widget" &&
+                    other.posX >= 0f && other.posY >= 0f &&
+                    (other.posX / stepX).roundToInt().coerceIn(0, cols - 1) == c &&
+                    (other.posY / stepY).roundToInt().coerceIn(0, rows - 1) == r
+            }
+            if (occupant != null) {
+                val oldCol = if (targetItem.posX >= 0f) (targetItem.posX / stepX).roundToInt().coerceIn(0, cols - 1) else -1
+                val oldRow = if (targetItem.posY >= 0f) (targetItem.posY / stepY).roundToInt().coerceIn(0, rows - 1) else -1
+                val allOcc = buildOccupiedCellSet(_items.value, cols, rows, excludeId = occupant.id)
+                val (oc, or) = if (oldCol >= 0 && oldRow >= 0 && !widgetCells.contains(oldCol to oldRow)) {
+                    oldCol to oldRow
+                } else {
+                    findNearestFreeCell(c, r, cols, rows, allOcc)
+                }
+                val movedTarget = targetItem.copy(posX = c * stepX, posY = r * stepY)
+                val movedOccupant = occupant.copy(posX = oc * stepX, posY = or * stepY)
+                _items.value = _items.value.map {
+                    when (it.id) {
+                        movedTarget.id -> movedTarget
+                        movedOccupant.id -> movedOccupant
+                        else -> it
+                    }
+                }
+                viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(listOf(movedTarget, movedOccupant)) }
+                return
+            }
+        }
     }
-    changedItem?.let { item ->
-        viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) }
-    }
+
+    val updated = targetItem.copy(posX = c * stepX, posY = r * stepY)
+    _items.value = _items.value.map { if (it.id == itemId) updated else it }
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
 }
 
 fun MenuViewModel.updateWidgetGeometryAndShiftIcons(

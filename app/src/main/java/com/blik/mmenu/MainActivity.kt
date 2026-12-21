@@ -2,8 +2,11 @@ package com.blik.mmenu
 
 import android.Manifest
 import android.appwidget.AppWidgetHost
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
+import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -38,7 +41,9 @@ import com.blik.mmenu.ui.screens.FolderPopupOverlay
 import com.blik.mmenu.ui.screens.WorkspaceOverlay
 import com.blik.mmenu.ui.theme.DesktopWallpaperLayer
 import com.blik.mmenu.ui.theme.ProvideNeuTheme
+import com.blik.mmenu.util.DeviceStatsUtils
 import com.blik.mmenu.util.ImageAndFileUtils
+import com.blik.mmenu.util.LauncherAppWidgetHostView
 import com.blik.mmenu.util.SecurityUtils
 import com.blik.mmenu.util.SystemBarsUtils
 import com.blik.mmenu.viewmodel.*
@@ -55,17 +60,15 @@ class MainActivity : FragmentActivity() {
 
     private val appWidgetManager by lazy { AppWidgetManager.getInstance(this) }
     private val appWidgetHost by lazy {
-        object : AppWidgetHost(this@MainActivity, 1024) {
+        object : AppWidgetHost(this, 1024) {
             override fun onCreateView(
-                context: android.content.Context,
+                context: Context,
                 appWidgetId: Int,
-                appWidget: android.appwidget.AppWidgetProviderInfo?
-            ): android.appwidget.AppWidgetHostView {
-                return com.blik.mmenu.util.LauncherAppWidgetHostView(context)
-            }
+                appWidget: AppWidgetProviderInfo?
+            ): AppWidgetHostView = LauncherAppWidgetHostView(context)
         }
     }
-    private val widgetHostViews = mutableMapOf<Int, View>()
+    private val widgetHostViews = mutableMapOf<Int, AppWidgetHostView>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -129,21 +132,39 @@ class MainActivity : FragmentActivity() {
     private fun getFileNameFromUri(uri: Uri): String {
         contentResolver.query(uri, null, null, null, null)?.use { c ->
             val idx = c.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-            if (idx >= 0 && c.moveToFirst()) return c.getString(idx) ?: "block.html"
+            if (idx >= 0 && c.moveToFirst()) return c.getString(idx) ?: "backup.json"
         }
-        return "block.html"
+        return "backup.json"
     }
 
-    private fun getOrCreateWidgetView(item: MenuItem): View? {
+    private fun getOrCreateWidgetView(item: MenuItem, cols: Int, rows: Int): View? {
         if (item.appWidgetId <= 0) return null
-        widgetHostViews[item.appWidgetId]?.let { return it }
+        val dm = resources.displayMetrics
+        val screenWdp = (dm.widthPixels / dm.density).toInt()
+        val screenHdp = (dm.heightPixels / dm.density).toInt()
+        val wDp = ((screenWdp / cols.coerceAtLeast(2)) * item.spanCols).coerceAtLeast(60)
+        val hDp = ((screenHdp / rows.coerceAtLeast(3)) * item.spanRows).coerceAtLeast(60)
+
+        val existing = widgetHostViews[item.appWidgetId]
+        if (existing != null) {
+            runCatching { existing.updateAppWidgetSize(null, wDp, hDp, wDp, hDp) }
+            if (existing is LauncherAppWidgetHostView) {
+                existing.onLongPressTrigger = {
+                    DeviceStatsUtils.vibrate(this, 24)
+                    vm.activeWidgetEditId.value = item.id
+                }
+            }
+            return existing
+        }
+
         return runCatching {
             val info = appWidgetManager.getAppWidgetInfo(item.appWidgetId) ?: return null
             val v = appWidgetHost.createView(this, item.appWidgetId, info)
             v.setAppWidget(item.appWidgetId, info)
-            if (v is com.blik.mmenu.util.LauncherAppWidgetHostView) {
+            v.updateAppWidgetSize(null, wDp, hDp, wDp, hDp)
+            if (v is LauncherAppWidgetHostView) {
                 v.onLongPressTrigger = {
-                    com.blik.mmenu.util.DeviceStatsUtils.vibrate(this, 24)
+                    DeviceStatsUtils.vibrate(this, 24)
                     vm.activeWidgetEditId.value = item.id
                 }
             }
@@ -175,6 +196,8 @@ class MainActivity : FragmentActivity() {
         val appsLoading by vm.appsLoading.collectAsState()
         val installedWidgets by vm.installedWidgets.collectAsState()
         val widgetsLoading by vm.widgetsLoading.collectAsState()
+        val isImporting by vm.isImporting.collectAsState()
+        val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
         val showSettings by vm.showSettingsModal.collectAsState()
         val showCatEditor by vm.showCategoryEditor.collectAsState()
@@ -199,8 +222,6 @@ class MainActivity : FragmentActivity() {
         val moveTargetId by vm.moveTargetItemId.collectAsState()
         val exportData by vm.exportModalData.collectAsState()
         val showImport by vm.showImportModal.collectAsState()
-        val isImporting by vm.isImporting.collectAsState()
-        val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
         val scope = rememberCoroutineScope()
 
@@ -209,7 +230,7 @@ class MainActivity : FragmentActivity() {
         var pickedAppIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedDrawerIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
-        var pickedImportInfo by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var pickedImportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
         var pendingWebFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
         var iconPickTarget by remember { mutableStateOf("block") }
@@ -257,11 +278,8 @@ class MainActivity : FragmentActivity() {
             pendingWidget = null
             if (pw != null) {
                 val (wId, pItem) = pw
-                if (res.resultCode == RESULT_OK) {
-                    finishWidgetBind(wId, pItem)
-                } else {
-                    runCatching { appWidgetHost.deleteAppWidgetId(wId) }
-                }
+                if (res.resultCode == RESULT_OK) finishWidgetBind(wId, pItem)
+                else runCatching { appWidgetHost.deleteAppWidgetId(wId) }
             }
         }
 
@@ -270,9 +288,8 @@ class MainActivity : FragmentActivity() {
             val wId = appWidgetHost.allocateAppWidgetId()
             val comp = ComponentName(pItem.providerPackage, pItem.providerClass)
             val bound = runCatching { appWidgetManager.bindAppWidgetIdIfAllowed(wId, comp) }.getOrDefault(false)
-            if (bound) {
-                finishWidgetBind(wId, pItem)
-            } else {
+            if (bound) finishWidgetBind(wId, pItem)
+            else {
                 pendingWidget = wId to pItem
                 val bindIntent = Intent(AppWidgetManager.ACTION_APPWIDGET_BIND).apply {
                     putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, wId)
@@ -294,9 +311,7 @@ class MainActivity : FragmentActivity() {
                         if (dataUrl != null) {
                             vm.updateSettings(true) { it.copy(wallpaperImage = dataUrl, wallpaper = "custom") }
                             vm.showToast("Обои установлены")
-                        } else {
-                            vm.showToast("Не удалось загрузить фото")
-                        }
+                        } else vm.showToast("Не удалось загрузить фото")
                     }
                 }
             }
@@ -315,9 +330,7 @@ class MainActivity : FragmentActivity() {
                                 else -> pickedBlockIconUrl = dataUrl
                             }
                             vm.showToast("Иконка загружена")
-                        } else {
-                            vm.showToast("Не удалось загрузить иконку")
-                        }
+                        } else vm.showToast("Не удалось загрузить иконку")
                     }
                 }
             }
@@ -329,12 +342,8 @@ class MainActivity : FragmentActivity() {
                     val txt = ImageAndFileUtils.readTextFromUri(this@MainActivity, uri)
                     val fname = getFileNameFromUri(uri)
                     withContext(Dispatchers.Main) {
-                        if (txt != null) {
-                            pickedBlockHtml = fname to txt
-                            vm.showToast("HTML-файл загружен")
-                        } else {
-                            vm.showToast("Ошибка чтения файла")
-                        }
+                        if (txt != null) { pickedBlockHtml = fname to txt; vm.showToast("HTML-файл загружен") }
+                        else vm.showToast("Ошибка чтения файла")
                     }
                 }
             }
@@ -343,10 +352,10 @@ class MainActivity : FragmentActivity() {
         val importFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
             if (uri != null) {
                 scope.launch(Dispatchers.IO) {
-                    val fname = getFileNameFromUri(uri)
                     val txt = ImageAndFileUtils.readTextFromUri(this@MainActivity, uri)
+                    val fname = getFileNameFromUri(uri)
                     withContext(Dispatchers.Main) {
-                        if (txt != null) pickedImportInfo = fname to txt
+                        if (txt != null) pickedImportPayload = fname to txt
                         else vm.showToast("Ошибка чтения файла")
                     }
                 }
@@ -413,21 +422,19 @@ class MainActivity : FragmentActivity() {
                 showTasks -> vm.showTaskSwitcher.value = false
                 showSearch -> vm.showSearchModal.value = false
                 exportData != null -> vm.exportModalData.value = null
-                activeWidgetEditId != null -> vm.activeWidgetEditId.value = null
                 showImport -> if (!isImporting) vm.showImportModal.value = false
                 vaultItem != null -> vm.dismissVaultPrompt()
                 showPwdModal -> vm.showPasswordModal.value = false
                 showSettings -> vm.showSettingsModal.value = false
                 showAppDrawer -> vm.showAppDrawer.value = false
+                activeWidgetEditId != null -> vm.activeWidgetEditId.value = null
                 isWorkspaceOpen -> {
                     val activeWv = activeWindowId?.let { vm.webViewPool[it] }
                     if (!splitMode && activeWv != null) {
                         activeWv.evaluateJavascript("(function(){ return window.__neuDispatchBack ? window.__neuDispatchBack() : false; })()") { res ->
                             if (res != "true") vm.minimizeWorkspace()
                         }
-                    } else {
-                        vm.minimizeWorkspace()
-                    }
+                    } else vm.minimizeWorkspace()
                 }
                 navStack.isNotEmpty() -> vm.exitCategory()
                 !SystemBarsUtils.isDefaultLauncher(this@MainActivity) -> {
@@ -457,44 +464,29 @@ class MainActivity : FragmentActivity() {
                     openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
                     passwordHash = passwordHash,
                     storageSizeLabel = storageSizeLabel,
-                    widgetViewFactory = { item -> getOrCreateWidgetView(item) }
+                    widgetViewFactory = { item -> getOrCreateWidgetView(item, settings.desktopCols, settings.desktopRows) }
                 )
 
                 if (navStack.isNotEmpty()) {
                     FolderPopupOverlay(
-                        vm = vm,
-                        settings = settings,
-                        eff = eff,
-                        tokens = tokens,
-                        allItems = allItems,
-                        navStack = navStack,
-                        openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
-                        originInRoot = folderOrigin,
-                        isClosing = isFolderClosing
+                        vm = vm, settings = settings, eff = eff, tokens = tokens, allItems = allItems,
+                        navStack = navStack, openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
+                        originInRoot = folderOrigin, isClosing = isFolderClosing
                     )
                 }
 
                 if (showAppDrawer) {
                     AppDrawerOverlay(
-                        vm = vm,
-                        settings = settings,
-                        tokens = tokens,
-                        apps = installedApps,
-                        isLoading = appsLoading,
-                        targetParentId = navStack.lastOrNull(),
+                        vm = vm, settings = settings, tokens = tokens, apps = installedApps,
+                        isLoading = appsLoading, targetParentId = navStack.lastOrNull(),
                         onDismiss = { vm.showAppDrawer.value = false }
                     )
                 }
 
                 if (isWorkspaceOpen && openWindows.isNotEmpty()) {
                     WorkspaceOverlay(
-                        vm = vm,
-                        tokens = tokens,
-                        openWindows = openWindows,
-                        activeWindowId = activeWindowId,
-                        splitMode = splitMode,
-                        splitSecondId = splitSecondId,
-                        allItems = allItems,
+                        vm = vm, tokens = tokens, openWindows = openWindows, activeWindowId = activeWindowId,
+                        splitMode = splitMode, splitSecondId = splitSecondId, allItems = allItems,
                         onRequestSaveFile = saveFileViaSaf,
                         onRequestWebFileChooser = { cb, types ->
                             pendingWebFileCallback?.onReceiveValue(null)
@@ -506,59 +498,32 @@ class MainActivity : FragmentActivity() {
 
                 if (showSettings) {
                     SettingsModal(
-                        vm = vm,
-                        settings = settings,
-                        tokens = tokens,
-                        allItems = allItems,
-                        storageSizeLabel = storageSizeLabel,
-                        pickedDrawerIconUrl = pickedDrawerIconUrl,
+                        vm = vm, settings = settings, tokens = tokens, allItems = allItems,
+                        storageSizeLabel = storageSizeLabel, pickedDrawerIconUrl = pickedDrawerIconUrl,
                         onClearPickedDrawerIcon = { pickedDrawerIconUrl = null },
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
-                        onPickDrawerIconPhoto = {
-                            iconPickTarget = "drawer"
-                            iconPhotoPicker.launch("image/*")
-                        },
+                        onPickDrawerIconPhoto = { iconPickTarget = "drawer"; iconPhotoPicker.launch("image/*") },
                         onOpenExportFull = openFullExport
                     )
                 }
 
                 if (showCatEditor) {
                     CategoryEditorDialog(
-                        vm = vm,
-                        settings = settings,
-                        tokens = tokens,
-                        allItems = allItems,
-                        editCatId = editCatId,
-                        defaultParentId = catEditorParentId,
-                        pickedIconDataUrl = pickedCatIconUrl,
-                        onClearPickedIcon = { pickedCatIconUrl = null },
-                        onRequestPickPhoto = {
-                            iconPickTarget = "category"
-                            iconPhotoPicker.launch("image/*")
-                        }
+                        vm = vm, settings = settings, tokens = tokens, allItems = allItems,
+                        editCatId = editCatId, defaultParentId = catEditorParentId,
+                        pickedIconDataUrl = pickedCatIconUrl, onClearPickedIcon = { pickedCatIconUrl = null },
+                        onRequestPickPhoto = { iconPickTarget = "category"; iconPhotoPicker.launch("image/*") }
                     )
                 }
 
                 if (showBlockEditor) {
                     BlockEditorDialog(
-                        vm = vm,
-                        settings = settings,
-                        tokens = tokens,
-                        allItems = allItems,
-                        editBlockId = editBlockId,
-                        defaultParentId = blockEditorParentId,
-                        prefillCode = prefillCode,
-                        pickedIconDataUrl = pickedBlockIconUrl,
-                        pickedHtmlContent = pickedBlockHtml,
-                        onClearPickedIcon = { pickedBlockIconUrl = null },
-                        onClearPickedHtml = { pickedBlockHtml = null },
-                        onRequestPickPhoto = {
-                            iconPickTarget = "block"
-                            iconPhotoPicker.launch("image/*")
-                        },
-                        onRequestPickHtml = {
-                            htmlFilePicker.launch(arrayOf("text/html", "text/plain", "*/*"))
-                        },
+                        vm = vm, settings = settings, tokens = tokens, allItems = allItems,
+                        editBlockId = editBlockId, defaultParentId = blockEditorParentId, prefillCode = prefillCode,
+                        pickedIconDataUrl = pickedBlockIconUrl, pickedHtmlContent = pickedBlockHtml,
+                        onClearPickedIcon = { pickedBlockIconUrl = null }, onClearPickedHtml = { pickedBlockHtml = null },
+                        onRequestPickPhoto = { iconPickTarget = "block"; iconPhotoPicker.launch("image/*") },
+                        onRequestPickHtml = { htmlFilePicker.launch(arrayOf("text/html", "text/plain", "*/*")) },
                         onExportSingleJson = openSingleBlockJson,
                         onExportSingleHtml = { title, htmlCode ->
                             val safe = title.lowercase().replace(Regex("[^a-zа-я0-9_-]+"), "_")
@@ -569,51 +534,33 @@ class MainActivity : FragmentActivity() {
 
                 if (showAppEditor && editAppId != null) {
                     AppItemEditorDialog(
-                        vm = vm,
-                        settings = settings,
-                        tokens = tokens,
-                        allItems = allItems,
-                        editAppId = editAppId!!,
-                        pickedIconDataUrl = pickedAppIconUrl,
+                        vm = vm, settings = settings, tokens = tokens, allItems = allItems,
+                        editAppId = editAppId!!, pickedIconDataUrl = pickedAppIconUrl,
                         onClearPickedIcon = { pickedAppIconUrl = null },
-                        onRequestPickPhoto = {
-                            iconPickTarget = "app"
-                            iconPhotoPicker.launch("image/*")
-                        },
+                        onRequestPickPhoto = { iconPickTarget = "app"; iconPhotoPicker.launch("image/*") },
                         onDismiss = { vm.showAppEditor.value = false }
                     )
                 }
 
                 if (showWidgetPicker) {
                     WidgetPickerDialog(
-                        tokens = tokens,
-                        widgets = installedWidgets,
-                        isLoading = widgetsLoading,
-                        onSelectWidget = startAddWidget,
-                        onDismiss = { vm.showWidgetPicker.value = false }
+                        tokens = tokens, widgets = installedWidgets, isLoading = widgetsLoading,
+                        onSelectWidget = startAddWidget, onDismiss = { vm.showWidgetPicker.value = false }
                     )
                 }
 
                 editWidgetId?.let { wItemId ->
                     allItems.find { it.id == wItemId && it.type == "widget" }?.let { wItem ->
-                        WidgetResizeDialog(
-                            vm = vm,
-                            settings = settings,
-                            tokens = tokens,
-                            item = wItem,
-                            onDismiss = { vm.editingWidgetId.value = null }
-                        )
+                        WidgetResizeDialog(vm = vm, settings = settings, tokens = tokens, item = wItem) {
+                            vm.editingWidgetId.value = null
+                        }
                     }
                 }
 
                 if (showAppPicker) {
                     AppPickerDialog(
-                        vm = vm,
-                        tokens = tokens,
-                        apps = installedApps,
-                        isLoading = appsLoading,
-                        targetParentId = appPickerParentId,
-                        onDismiss = { vm.showAppPicker.value = false }
+                        vm = vm, tokens = tokens, apps = installedApps, isLoading = appsLoading,
+                        targetParentId = appPickerParentId, onDismiss = { vm.showAppPicker.value = false }
                     )
                 }
 
@@ -657,8 +604,8 @@ class MainActivity : FragmentActivity() {
 
                 if (showImport) {
                     ImportModal(
-                        vm = vm, tokens = tokens, pickedFileInfo = pickedImportInfo, isImporting = isImporting,
-                        onClearPickedFile = { pickedImportInfo = null },
+                        vm = vm, tokens = tokens, pickedFilePayload = pickedImportPayload,
+                        isImporting = isImporting, onClearPickedFile = { pickedImportPayload = null },
                         onRequestPickFile = { importFilePicker.launch(arrayOf("application/json", "text/html", "text/plain", "*/*")) }
                     ) { vm.showImportModal.value = false }
                 }
@@ -682,11 +629,9 @@ class MainActivity : FragmentActivity() {
                         vm = vm, item = lockedTarget, settings = settings, tokens = tokens,
                         onRequestBiometric = {
                             SecurityUtils.showBiometricPrompt(
-                                activity = this@MainActivity,
-                                title = "Личный Сейф",
+                                activity = this@MainActivity, title = "Личный Сейф",
                                 subtitle = "Разблокировка «${lockedTarget.title}»",
-                                onSuccess = { vm.unlockVaultBiometric() },
-                                onError = { vm.showToast(it) }
+                                onSuccess = { vm.unlockVaultBiometric() }, onError = { vm.showToast(it) }
                             )
                         }
                     )
@@ -697,11 +642,9 @@ class MainActivity : FragmentActivity() {
                         vm = vm, settings = settings, tokens = tokens,
                         onRequestBiometric = {
                             SecurityUtils.showBiometricPrompt(
-                                activity = this@MainActivity,
-                                title = "blLauncher",
+                                activity = this@MainActivity, title = "blLauncher",
                                 subtitle = "Подтвердите вход",
-                                onSuccess = { vm.unlockAppWithBiometric() },
-                                onError = { vm.showToast(it) }
+                                onSuccess = { vm.unlockAppWithBiometric() }, onError = { vm.showToast(it) }
                             )
                         }
                     )

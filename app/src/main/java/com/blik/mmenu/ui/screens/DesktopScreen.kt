@@ -8,8 +8,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
@@ -27,13 +28,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
@@ -77,13 +78,14 @@ fun DesktopScreen(
     widgetViewFactory: (MenuItem) -> View?
 ) {
     val context = LocalContext.current
-    val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
+    val density = LocalDensity.current
     val rootItems = remember(allItems) {
         allItems.filter { it.visible && it.parentId == null }
     }
 
     var showQuickAddBar by remember { mutableStateOf(false) }
     var draggingItemId by remember { mutableStateOf<String?>(null) }
+    val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
     val pinnedItems = remember(settings.pinnedIds, allItems) {
         settings.pinnedIds.mapNotNull { pid -> allItems.find { it.id == pid && it.visible } }
@@ -94,264 +96,236 @@ fun DesktopScreen(
     }
 
     val anyTopBtnVisible = settings.showSearchBtn || settings.showLockBtn || settings.showThemeBtn || settings.showSettingsBtn
+    val bottomEdgePx = with(density) { 92.dp.toPx() }
+    val swipeThresholdPx = with(density) { 64.dp.toPx() }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        if (settings.showStatusBar) {
-            OsStatusBar(
-                settings = settings,
-                tokens = tokens,
-                openWindowCount = openWindowIds.size,
-                storageSizeLabel = storageSizeLabel,
-                hasPassword = passwordHash.isNotBlank(),
-                onTasksClick = { vm.showTaskSwitcher.value = true }
-            )
-        }
-
-        if (anyTopBtnVisible) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    if (settings.showSearchBtn) {
-                        NeuCircleIconButton(Icons.Rounded.Search, "Поиск", tokens) {
-                            vm.showSearchModal.value = true
-                        }
-                    }
-                    if (settings.showLockBtn) {
-                        NeuCircleIconButton(
-                            icon = Icons.Rounded.Key,
-                            contentDescription = "Защита паролем",
-                            tokens = tokens,
-                            tint = Color(0xFFEAB308),
-                            badgeDotColor = if (passwordHash.isNotBlank()) tokens.success else null
-                        ) { vm.showPasswordModal.value = true }
-                    }
-                    if (settings.showThemeBtn) {
-                        NeuCircleIconButton(
-                            icon = if (tokens.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
-                            contentDescription = "Переключить тему",
-                            tokens = tokens
-                        ) { vm.cycleTheme() }
-                    }
-                    if (settings.showSettingsBtn) {
-                        NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens) {
-                            vm.manageParentId.value = navStack.lastOrNull()
-                            vm.showSettingsModal.value = true
-                        }
-                    }
-                }
-            }
-        }
-
-        if (showQuickAddBar) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .neuRaised(tokens, depthScale = 0.75f)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f)) {
-                    showQuickAddBar = false
-                    vm.editingCategoryId.value = null
-                    vm.categoryEditorParentId.value = null
-                    vm.showCategoryEditor.value = true
-                }
-                NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
-                    showQuickAddBar = false
-                    vm.editingBlockId.value = null
-                    vm.blockEditorParentId.value = null
-                    vm.prefillBlockCode.value = null
-                    vm.showBlockEditor.value = true
-                }
-                NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f)) {
-                    showQuickAddBar = false
-                    vm.appPickerParentId.value = null
-                    if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
-                    vm.showAppPicker.value = true
-                }
-                NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f)) {
-                    showQuickAddBar = false
-                    vm.loadInstalledWidgetsAsync()
-                    vm.showWidgetPicker.value = true
-                }
-                NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens, size = 32.dp) {
-                    showQuickAddBar = false
-                    vm.showSettingsModal.value = true
-                }
-                NeuCircleIconButton(Icons.Rounded.Close, "Скрыть", tokens, size = 32.dp) {
-                    showQuickAddBar = false
-                }
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .pointerInput(settings.appDrawerSwipeUp, activeWidgetEditId) {
-                    if (!settings.appDrawerSwipeUp || activeWidgetEditId != null) return@pointerInput
-                    var swipeAccum = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { swipeAccum = 0f },
-                        onVerticalDrag = { _, dragAmount ->
-                            swipeAccum += dragAmount
-                            if (swipeAccum < -95f) {
-                                swipeAccum = 0f
+            .pointerInput(settings.appDrawerSwipeUp) {
+                if (!settings.appDrawerSwipeUp) return@pointerInput
+                var startedAtBottom = false
+                var accum = 0f
+                val totalH = size.height.toFloat()
+                detectVerticalDragGestures(
+                    onDragStart = { startPos ->
+                        startedAtBottom = startPos.y >= (totalH - bottomEdgePx)
+                        accum = 0f
+                    },
+                    onVerticalDrag = { _, dragAmount ->
+                        if (startedAtBottom) {
+                            accum += dragAmount
+                            if (accum < -swipeThresholdPx) {
+                                startedAtBottom = false
+                                accum = 0f
                                 if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
                                 vm.showAppDrawer.value = true
                             }
                         }
-                    )
-                }
-                .combinedClickable(
-                    indication = null,
-                    interactionSource = remember { MutableInteractionSource() },
-                    onClick = {
-                        if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null
-                        if (showQuickAddBar) showQuickAddBar = false
                     },
-                    onLongClick = {
-                        if (activeWidgetEditId != null) {
-                            vm.activeWidgetEditId.value = null
-                        } else {
-                            DeviceStatsUtils.vibrate(context, 18)
-                            showQuickAddBar = !showQuickAddBar
-                        }
-                    }
+                    onDragEnd = { startedAtBottom = false; accum = 0f },
+                    onDragCancel = { startedAtBottom = false; accum = 0f }
                 )
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (rootItems.isEmpty()) {
-                EmptyDesktopView(
+            if (settings.showStatusBar) {
+                OsStatusBar(
+                    settings = settings,
                     tokens = tokens,
-                    onAddCategory = {
-                        vm.editingCategoryId.value = null
-                        vm.categoryEditorParentId.value = null
-                        vm.showCategoryEditor.value = true
-                    },
-                    onAddBlock = {
-                        vm.editingBlockId.value = null
-                        vm.blockEditorParentId.value = null
-                        vm.prefillBlockCode.value = null
-                        vm.showBlockEditor.value = true
-                    },
-                    onAddApp = {
-                        vm.appPickerParentId.value = null
-                        if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
-                        vm.showAppPicker.value = true
-                    },
-                    onAddWidget = {
-                        vm.loadInstalledWidgetsAsync()
-                        vm.showWidgetPicker.value = true
-                    }
+                    openWindowCount = openWindowIds.size,
+                    storageSizeLabel = storageSizeLabel,
+                    hasPassword = passwordHash.isNotBlank(),
+                    onTasksClick = { vm.showTaskSwitcher.value = true }
                 )
-            } else {
-                when (settings.menuStyle) {
-                    "list" -> {
-                        DesktopListView(
-                            items = rootItems.filter { it.type != "widget" },
-                            eff = eff,
-                            tokens = tokens,
-                            openWindowIds = openWindowIds,
-                            isLockedFn = { vm.isItemLocked(it) },
-                            onItemClick = { item, origin -> vm.openItem(item.id, origin) },
-                            onItemLongClick = {
-                                DeviceStatsUtils.vibrate(context, 20)
-                                vm.actionSheetItemId.value = it.id
+            }
+
+            if (anyTopBtnVisible) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        if (settings.showSearchBtn) {
+                            NeuCircleIconButton(Icons.Rounded.Search, "Поиск", tokens) { vm.showSearchModal.value = true }
+                        }
+                        if (settings.showLockBtn) {
+                            NeuCircleIconButton(
+                                icon = Icons.Rounded.Key,
+                                contentDescription = "Защита паролем",
+                                tokens = tokens,
+                                tint = Color(0xFFEAB308),
+                                badgeDotColor = if (passwordHash.isNotBlank()) tokens.success else null
+                            ) { vm.showPasswordModal.value = true }
+                        }
+                        if (settings.showThemeBtn) {
+                            NeuCircleIconButton(
+                                icon = if (tokens.isDark) Icons.Rounded.DarkMode else Icons.Rounded.LightMode,
+                                contentDescription = "Переключить тему",
+                                tokens = tokens
+                            ) { vm.cycleTheme() }
+                        }
+                        if (settings.showSettingsBtn) {
+                            NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens) {
+                                vm.manageParentId.value = navStack.lastOrNull()
+                                vm.showSettingsModal.value = true
                             }
-                        )
-                    }
-                    "icons" -> {
-                        DesktopGridView(
-                            items = rootItems.filter { it.type != "widget" },
-                            eff = eff,
-                            tokens = tokens,
-                            openWindowIds = openWindowIds,
-                            isLockedFn = { vm.isItemLocked(it) },
-                            onItemClick = { item, origin -> vm.openItem(item.id, origin) },
-                            onItemLongClick = {
-                                DeviceStatsUtils.vibrate(context, 20)
-                                vm.actionSheetItemId.value = it.id
-                            }
-                        )
-                    }
-                    else -> {
-                        FreeLauncherCanvas(
-                            items = rootItems,
-                            settings = settings,
-                            tokens = tokens,
-                            openWindowIds = openWindowIds,
-                            draggingItemId = draggingItemId,
-                            activeWidgetEditId = activeWidgetEditId,
-                            isLockedFn = { vm.isItemLocked(it) },
-                            widgetViewFactory = widgetViewFactory,
-                            onDraggingChange = { draggingItemId = it },
-                            onExitWidgetEdit = { vm.activeWidgetEditId.value = null },
-                            onItemClick = { item, origin ->
-                                if (activeWidgetEditId != null) {
-                                    vm.activeWidgetEditId.value = null
-                                } else {
-                                    vm.openItem(item.id, origin)
-                                }
-                            },
-                            onItemLongAction = { item ->
-                                DeviceStatsUtils.vibrate(context, 24)
-                                vm.actionSheetItemId.value = item.id
-                            },
-                            onMovePosition = { itemId, nx, ny ->
-                                vm.updateItemPosition(itemId, nx, ny, settings.snapToGrid)
-                            },
-                            onUpdateWidgetGeometry = { widgetId, newCol, newRow, newSpanC, newSpanR ->
-                                vm.updateWidgetGeometryAndShiftIcons(widgetId, newCol, newRow, newSpanC, newSpanR)
-                            },
-                            onDeleteWidget = { widgetId ->
-                                vm.activeWidgetEditId.value = null
-                                vm.deleteItemById(widgetId)
-                            },
-                            onDropIntoFolder = { draggedId, folder ->
-                                vm.moveItemToParent(draggedId, folder.id, "Перемещено в «${folder.title}»")
-                            }
-                        )
+                        }
                     }
                 }
             }
-        }
 
-        Box(modifier = Modifier.fillMaxWidth()) {
-            WatermarkBlik(
-                tokens = tokens,
-                modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp)
-            )
-            if (settings.showDock) {
-                OsDockBar(
-                    settings = settings,
-                    pinnedItems = pinnedItems,
-                    runningExtraItems = runningExtraItems,
-                    openWindowIds = openWindowIds,
-                    tokens = tokens,
-                    onItemClick = { vm.openItem(it.id) },
-                    onItemLongClick = {
-                        DeviceStatsUtils.vibrate(context, 18)
-                        vm.actionSheetItemId.value = it.id
-                    },
-                    onOpenAppDrawer = {
+            if (showQuickAddBar) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neuRaised(tokens, depthScale = 0.75f)
+                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f)) {
+                        showQuickAddBar = false
+                        vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true
+                    }
+                    NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                        showQuickAddBar = false
+                        vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true
+                    }
+                    NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f)) {
+                        showQuickAddBar = false
+                        vm.appPickerParentId.value = null
                         if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
-                        vm.showAppDrawer.value = true
-                    },
-                    onTasksClick = { vm.showTaskSwitcher.value = true },
-                    modifier = Modifier.align(Alignment.Center)
+                        vm.showAppPicker.value = true
+                    }
+                    NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f)) {
+                        showQuickAddBar = false
+                        vm.loadInstalledWidgetsAsync()
+                        vm.showWidgetPicker.value = true
+                    }
+                    NeuCircleIconButton(Icons.Rounded.Settings, "Настройки", tokens, size = 32.dp) {
+                        showQuickAddBar = false; vm.showSettingsModal.value = true
+                    }
+                    NeuCircleIconButton(Icons.Rounded.Close, "Скрыть", tokens, size = 32.dp) {
+                        showQuickAddBar = false
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        indication = null,
+                        interactionSource = remember { MutableInteractionSource() },
+                        onClick = {
+                            if (showQuickAddBar) showQuickAddBar = false
+                            if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null
+                        },
+                        onLongClick = {
+                            if (activeWidgetEditId != null) {
+                                vm.activeWidgetEditId.value = null
+                            } else {
+                                DeviceStatsUtils.vibrate(context, 18)
+                                showQuickAddBar = !showQuickAddBar
+                            }
+                        }
+                    )
+            ) {
+                if (rootItems.isEmpty()) {
+                    EmptyDesktopView(
+                        tokens = tokens,
+                        onAddCategory = { vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true },
+                        onAddBlock = { vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true },
+                        onAddApp = { vm.appPickerParentId.value = null; if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync(); vm.showAppPicker.value = true },
+                        onAddWidget = { vm.loadInstalledWidgetsAsync(); vm.showWidgetPicker.value = true }
+                    )
+                } else {
+                    when (settings.menuStyle) {
+                        "list" -> {
+                            DesktopListView(
+                                items = rootItems.filter { it.type != "widget" },
+                                eff = eff,
+                                tokens = tokens,
+                                openWindowIds = openWindowIds,
+                                isLockedFn = { vm.isItemLocked(it) },
+                                onItemClick = { item, origin -> vm.openItem(item.id, origin) },
+                                onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
+                            )
+                        }
+                        "icons" -> {
+                            DesktopGridView(
+                                items = rootItems.filter { it.type != "widget" },
+                                eff = eff,
+                                tokens = tokens,
+                                openWindowIds = openWindowIds,
+                                isLockedFn = { vm.isItemLocked(it) },
+                                onItemClick = { item, origin -> vm.openItem(item.id, origin) },
+                                onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
+                            )
+                        }
+                        else -> {
+                            FreeLauncherCanvas(
+                                items = rootItems,
+                                settings = settings,
+                                tokens = tokens,
+                                openWindowIds = openWindowIds,
+                                draggingItemId = draggingItemId,
+                                activeWidgetEditId = activeWidgetEditId,
+                                isLockedFn = { vm.isItemLocked(it) },
+                                widgetViewFactory = widgetViewFactory,
+                                onDraggingChange = { draggingItemId = it },
+                                onItemClick = { item, origin -> vm.openItem(item.id, origin) },
+                                onItemLongAction = { item ->
+                                    DeviceStatsUtils.vibrate(context, 24)
+                                    vm.actionSheetItemId.value = item.id
+                                },
+                                onMovePosition = { itemId, nx, ny ->
+                                    vm.updateItemPosition(itemId, nx, ny, settings.snapToGrid)
+                                },
+                                onDropIntoFolder = { draggedId, folder ->
+                                    vm.moveItemToParent(draggedId, folder.id, "Перемещено в «${folder.title}»")
+                                },
+                                onWidgetGeometryChange = { wId, nc, nr, sc, sr ->
+                                    vm.updateWidgetGeometryAndShiftIcons(wId, nc, nr, sc, sr)
+                                },
+                                onFinishWidgetEdit = { vm.activeWidgetEditId.value = null },
+                                onDeleteWidget = { wId -> vm.deleteItemById(wId) }
+                            )
+                        }
+                    }
+                }
+            }
+
+            Box(modifier = Modifier.fillMaxWidth()) {
+                WatermarkBlik(
+                    tokens = tokens,
+                    modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp)
                 )
+                if (settings.showDock) {
+                    OsDockBar(
+                        settings = settings,
+                        pinnedItems = pinnedItems,
+                        runningExtraItems = runningExtraItems,
+                        openWindowIds = openWindowIds,
+                        tokens = tokens,
+                        onItemClick = { vm.openItem(it.id) },
+                        onItemLongClick = { DeviceStatsUtils.vibrate(context, 18); vm.actionSheetItemId.value = it.id },
+                        onOpenAppDrawer = {
+                            if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
+                            vm.showAppDrawer.value = true
+                        },
+                        onTasksClick = { vm.showTaskSwitcher.value = true },
+                        modifier = Modifier.align(Alignment.Center)
+                    )
+                }
             }
         }
     }
@@ -368,13 +342,13 @@ private fun FreeLauncherCanvas(
     isLockedFn: (MenuItem) -> Boolean,
     widgetViewFactory: (MenuItem) -> View?,
     onDraggingChange: (String?) -> Unit,
-    onExitWidgetEdit: () -> Unit,
     onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongAction: (MenuItem) -> Unit,
     onMovePosition: (String, Float, Float) -> Unit,
-    onUpdateWidgetGeometry: (String, Int, Int, Int, Int) -> Unit,
-    onDeleteWidget: (String) -> Unit,
-    onDropIntoFolder: (String, MenuItem) -> Unit
+    onDropIntoFolder: (String, MenuItem) -> Unit,
+    onWidgetGeometryChange: (String, Int, Int, Int, Int) -> Unit,
+    onFinishWidgetEdit: () -> Unit,
+    onDeleteWidget: (String) -> Unit
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -398,7 +372,7 @@ private fun FreeLauncherCanvas(
             (cellHDp - 22.dp).coerceAtLeast(26.dp)
         )
 
-        if ((draggingItemId != null && settings.snapToGrid) || activeWidgetEditId != null) {
+        if ((draggingItemId != null || activeWidgetEditId != null) && settings.snapToGrid) {
             val gridLineColor = tokens.accent.copy(alpha = 0.24f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 for (c in 0..cols) {
@@ -412,52 +386,99 @@ private fun FreeLauncherCanvas(
             }
         }
 
+        // Расчёт координат с защитой от наложений между любыми иконками и виджетами
         val itemCoords = remember(items, canvasW, canvasH, cols, rows) {
-            items.mapIndexed { index, item ->
-                val nx = if (item.posX >= 0f) item.posX.coerceIn(0f, 1f - 1f / cols)
-                else ((index % cols).toFloat() / cols)
-                val ny = if (item.posY >= 0f) item.posY.coerceIn(0f, 1f - 1f / rows)
-                else (((index / cols) % rows).toFloat() / rows)
-                item.id to Offset(nx * canvasW, ny * canvasH)
-            }.toMap()
+            val stepX = 1f / cols
+            val stepY = 1f / rows
+            val used = mutableSetOf<Pair<Int, Int>>()
+            val coords = mutableMapOf<String, Offset>()
+
+            // Сначала закрепляем виджеты
+            items.filter { it.type == "widget" }.forEach { w ->
+                val c0 = if (w.posX >= 0f) (w.posX / stepX).roundToInt().coerceIn(0, (cols - w.spanCols).coerceAtLeast(0)) else 0
+                val r0 = if (w.posY >= 0f) (w.posY / stepY).roundToInt().coerceIn(0, (rows - w.spanRows).coerceAtLeast(0)) else 0
+                for (dr in 0 until w.spanRows) {
+                    for (dc in 0 until w.spanCols) {
+                        used.add((c0 + dc).coerceAtMost(cols - 1) to (r0 + dr).coerceAtMost(rows - 1))
+                    }
+                }
+                coords[w.id] = Offset(c0 * cellWPx, r0 * cellHPx)
+            }
+
+            // Затем иконки и папки (если ячейка занята — ставим в ближайшую свободную!)
+            items.filter { it.type != "widget" }.forEach { item ->
+                if (!settings.snapToGrid && item.posX >= 0f && item.posY >= 0f) {
+                    coords[item.id] = Offset(item.posX.coerceIn(0f, 0.92f) * canvasW, item.posY.coerceIn(0f, 0.92f) * canvasH)
+                } else {
+                    val prefC = if (item.posX >= 0f) (item.posX / stepX).roundToInt().coerceIn(0, cols - 1) else 0
+                    val prefR = if (item.posY >= 0f) (item.posY / stepY).roundToInt().coerceIn(0, rows - 1) else 0
+                    var finalCell = prefC to prefR
+                    if (used.contains(finalCell)) {
+                        var bestDist = Int.MAX_VALUE
+                        for (rr in 0 until rows) {
+                            for (cc in 0 until cols) {
+                                if (!used.contains(cc to rr)) {
+                                    val d = kotlin.math.abs(cc - prefC) + kotlin.math.abs(rr - prefR)
+                                    if (d < bestDist) {
+                                        bestDist = d
+                                        finalCell = cc to rr
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    used.add(finalCell)
+                    coords[item.id] = Offset(finalCell.first * cellWPx, finalCell.second * cellHPx)
+                }
+            }
+            coords
         }
+
+        val currentItemCoords by rememberUpdatedState(itemCoords)
 
         items.forEach { item ->
             key(item.id) {
                 val baseOffset = itemCoords[item.id] ?: Offset.Zero
+                val currentBaseOffset by rememberUpdatedState(baseOffset)
+                var dragOffset by remember(item.id, baseOffset) { mutableStateOf(Offset.Zero) }
+                var isDraggingThis by remember { mutableStateOf(false) }
+                var itemRootCenter by remember { mutableStateOf<Offset?>(null) }
+                val isFolderHover = hoveredFolderId == item.id
+
                 val isWidget = item.type == "widget"
+                val isEditingThisWidget = isWidget && activeWidgetEditId == item.id
+                val wSpanC = if (isWidget) item.spanCols.coerceIn(1, cols) else 1
+                val wSpanR = if (isWidget) item.spanRows.coerceIn(1, rows) else 1
+                val boxWPx = cellWPx * wSpanC
+                val boxHPx = cellHPx * wSpanR
+                val boxWDp = cellWDp * wSpanC
+                val boxHDp = cellHDp * wSpanR
+
+                val maxX = (canvasW - boxWPx).coerceAtLeast(0f)
+                val maxY = (canvasH - boxHPx).coerceAtLeast(0f)
+                val curX = (baseOffset.x + dragOffset.x).coerceIn(0f, maxX)
+                val curY = (baseOffset.y + dragOffset.y).coerceIn(0f, maxY)
 
                 if (isWidget) {
-                    val isEditingThis = activeWidgetEditId == item.id
-                    val wSpanC = item.spanCols.coerceIn(1, cols)
-                    val wSpanR = item.spanRows.coerceIn(1, rows)
-                    val baseCol = (baseOffset.x / cellWPx).roundToInt().coerceIn(0, (cols - wSpanC).coerceAtLeast(0))
-                    val baseRow = (baseOffset.y / cellHPx).roundToInt().coerceIn(0, (rows - wSpanR).coerceAtLeast(0))
+                    var resizeRightPx by remember(item.id, wSpanC) { mutableFloatStateOf(0f) }
+                    var resizeBottomPx by remember(item.id, wSpanR) { mutableFloatStateOf(0f) }
+                    var resizeLeftPx by remember(item.id, wSpanC) { mutableFloatStateOf(0f) }
+                    var resizeTopPx by remember(item.id, wSpanR) { mutableFloatStateOf(0f) }
 
-                    var dragOffset by remember(item.id, baseCol, baseRow) { mutableStateOf(Offset.Zero) }
-                    var deltaLeftPx by remember(item.id, wSpanC, baseCol) { mutableFloatStateOf(0f) }
-                    var deltaTopPx by remember(item.id, wSpanR, baseRow) { mutableFloatStateOf(0f) }
-                    var deltaRightPx by remember(item.id, wSpanC, baseCol) { mutableFloatStateOf(0f) }
-                    var deltaBottomPx by remember(item.id, wSpanR, baseRow) { mutableFloatStateOf(0f) }
-
-                    val rawX = baseCol * cellWPx + dragOffset.x + deltaLeftPx
-                    val rawY = baseRow * cellHPx + dragOffset.y + deltaTopPx
-                    val rawW = (wSpanC * cellWPx - deltaLeftPx + deltaRightPx).coerceIn(cellWPx * 0.8f, canvasW)
-                    val rawH = (wSpanR * cellHPx - deltaTopPx + deltaBottomPx).coerceIn(cellHPx * 0.8f, canvasH)
-
-                    val curX = rawX.coerceIn(0f, (canvasW - rawW).coerceAtLeast(0f))
-                    val curY = rawY.coerceIn(0f, (canvasH - rawH).coerceAtLeast(0f))
-                    val boxWDp = with(density) { rawW.toDp() }
-                    val boxHDp = with(density) { rawH.toDp() }
+                    val liveLeftPx = (curX + resizeLeftPx).coerceIn(0f, canvasW - cellWPx)
+                    val liveTopPx = (curY + resizeTopPx).coerceIn(0f, canvasH - cellHPx)
+                    val liveWDp = with(density) { (boxWPx + resizeRightPx - resizeLeftPx).coerceIn(cellWPx, canvasW).toDp() }
+                    val liveHDp = with(density) { (boxHPx + resizeBottomPx - resizeTopPx).coerceIn(cellHPx, canvasH).toDp() }
 
                     Box(
                         modifier = Modifier
-                            .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
-                            .size(boxWDp, boxHDp)
-                            .zIndex(if (isEditingThis) 12f else 0.5f)
+                            .offset { IntOffset(liveLeftPx.roundToInt(), liveTopPx.roundToInt()) }
+                            .size(liveWDp, liveHDp)
+                            .zIndex(if (isEditingThisWidget) 12f else 0.5f)
+                            .padding(3.dp)
                     ) {
                         AndroidView(
-                            modifier = Modifier.fillMaxSize().padding(3.dp),
+                            modifier = Modifier.fillMaxSize(),
                             factory = { ctx ->
                                 val hostView = widgetViewFactory(item)
                                 if (hostView != null) {
@@ -467,218 +488,214 @@ private fun FreeLauncherCanvas(
                                         ViewGroup.LayoutParams.MATCH_PARENT
                                     )
                                     hostView
-                                } else {
-                                    View(ctx)
-                                }
+                                } else View(ctx)
                             }
                         )
 
-                        if (isEditingThis) {
-                            // Интерактивная рамка: перетаскивание + 4 ручки растягивания по краям
+                        // Интерактивная рамка перемещения и растягивания виджета за любой край!
+                        if (isEditingThisWidget) {
+                            val curCol = (baseOffset.x / cellWPx).roundToInt().coerceIn(0, cols - 1)
+                            val curRow = (baseOffset.y / cellHPx).roundToInt().coerceIn(0, rows - 1)
+
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .clip(RoundedCornerShape(tokens.radiusDp))
-                                    .background(tokens.accent.copy(alpha = 0.14f))
-                                    .border(2.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp))
-                                    .pointerInput(item.id, baseCol, baseRow, wSpanC, wSpanR, cols, rows) {
+                                    .background(tokens.accent.copy(alpha = 0.10f), RoundedCornerShape(tokens.radiusDp))
+                                    .border(2.5.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp))
+                                    .pointerInput(item.id, cols, rows, cellWPx, cellHPx) {
                                         detectDragGestures(
-                                            onDrag = { ch, amt ->
-                                                ch.consume()
-                                                dragOffset += amt
-                                            },
+                                            onDrag = { ch, amt -> ch.consume(); dragOffset += amt },
                                             onDragEnd = {
-                                                val newC = ((baseCol * cellWPx + dragOffset.x) / cellWPx).roundToInt()
-                                                val newR = ((baseRow * cellHPx + dragOffset.y) / cellHPx).roundToInt()
+                                                val nc = ((currentBaseOffset.x + dragOffset.x) / cellWPx).roundToInt()
+                                                val nr = ((currentBaseOffset.y + dragOffset.y) / cellHPx).roundToInt()
                                                 dragOffset = Offset.Zero
-                                                onUpdateWidgetGeometry(item.id, newC, newR, wSpanC, wSpanR)
+                                                onWidgetGeometryChange(item.id, nc, nr, wSpanC, wSpanR)
                                             },
                                             onDragCancel = { dragOffset = Offset.Zero }
                                         )
                                     }
                             ) {
-                                // Кнопки Готово / Удалить вверху рамки
+                                // Кнопки Готово / Удалить в верхнем углу
                                 Row(
                                     modifier = Modifier.align(Alignment.TopEnd).padding(6.dp),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(tokens.danger)
-                                            .clickable { onDeleteWidget(item.id) },
+                                        modifier = Modifier.size(28.dp).clip(CircleShape).background(tokens.success).clickable { onFinishWidgetEdit() },
                                         contentAlignment = Alignment.Center
-                                    ) { Text("✕", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
-
+                                    ) { Icon(Icons.Rounded.Check, "Готово", tint = Color(0xFF0A2411), modifier = Modifier.size(16.dp)) }
                                     Box(
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(tokens.accent)
-                                            .clickable { onExitWidgetEdit() },
+                                        modifier = Modifier.size(28.dp).clip(CircleShape).background(tokens.danger).clickable { onDeleteWidget(item.id) },
                                         contentAlignment = Alignment.Center
-                                    ) { Text("✓", color = tokens.accentContrast, fontSize = 13.sp, fontWeight = FontWeight.Bold) }
+                                    ) { Icon(Icons.Rounded.Close, "Удалить", tint = Color.White, modifier = Modifier.size(16.dp)) }
                                 }
 
                                 // Правая ручка растягивания
-                                WidgetResizeHandle(
+                                WidgetEdgeHandle(
+                                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 6.dp),
                                     tokens = tokens,
-                                    modifier = Modifier.align(Alignment.CenterEnd).offset(x = 2.dp),
-                                    isHorizontalEdge = false
-                                ) { dx, _, isEnd ->
-                                    if (!isEnd) {
-                                        deltaRightPx = (deltaRightPx + dx).coerceIn(-(wSpanC - 1) * cellWPx, (cols - baseCol - wSpanC) * cellWPx)
-                                    } else {
-                                        val dCols = (deltaRightPx / cellWPx).roundToInt()
-                                        deltaRightPx = 0f
-                                        onUpdateWidgetGeometry(item.id, baseCol, baseRow, wSpanC + dCols, wSpanR)
+                                    onDrag = { d -> resizeRightPx += d.x },
+                                    onDragEnd = {
+                                        val deltaC = (resizeRightPx / cellWPx).roundToInt()
+                                        resizeRightPx = 0f
+                                        onWidgetGeometryChange(item.id, curCol, curRow, (wSpanC + deltaC).coerceIn(1, cols - curCol), wSpanR)
                                     }
-                                }
-
-                                // Левая ручка растягивания
-                                WidgetResizeHandle(
-                                    tokens = tokens,
-                                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (-2).dp),
-                                    isHorizontalEdge = false
-                                ) { dx, _, isEnd ->
-                                    if (!isEnd) {
-                                        deltaLeftPx = (deltaLeftPx + dx).coerceIn(-baseCol * cellWPx, (wSpanC - 1) * cellWPx)
-                                    } else {
-                                        val shiftC = (deltaLeftPx / cellWPx).roundToInt()
-                                        deltaLeftPx = 0f
-                                        onUpdateWidgetGeometry(item.id, baseCol + shiftC, baseRow, wSpanC - shiftC, wSpanR)
-                                    }
-                                }
-
+                                )
                                 // Нижняя ручка растягивания
-                                WidgetResizeHandle(
+                                WidgetEdgeHandle(
+                                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 6.dp),
                                     tokens = tokens,
-                                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 2.dp),
-                                    isHorizontalEdge = true
-                                ) { _, dy, isEnd ->
-                                    if (!isEnd) {
-                                        deltaBottomPx = (deltaBottomPx + dy).coerceIn(-(wSpanR - 1) * cellHPx, (rows - baseRow - wSpanR) * cellHPx)
-                                    } else {
-                                        val dRows = (deltaBottomPx / cellHPx).roundToInt()
-                                        deltaBottomPx = 0f
-                                        onUpdateWidgetGeometry(item.id, baseCol, baseRow, wSpanC, wSpanR + dRows)
+                                    onDrag = { d -> resizeBottomPx += d.y },
+                                    onDragEnd = {
+                                        val deltaR = (resizeBottomPx / cellHPx).roundToInt()
+                                        resizeBottomPx = 0f
+                                        onWidgetGeometryChange(item.id, curCol, curRow, wSpanC, (wSpanR + deltaR).coerceIn(1, rows - curRow))
                                     }
-                                }
-
+                                )
+                                // Левая ручка растягивания
+                                WidgetEdgeHandle(
+                                    modifier = Modifier.align(Alignment.CenterStart).offset(x = (-6).dp),
+                                    tokens = tokens,
+                                    onDrag = { d -> resizeLeftPx += d.x },
+                                    onDragEnd = {
+                                        val deltaC = (resizeLeftPx / cellWPx).roundToInt()
+                                        val newC = (curCol + deltaC).coerceIn(0, curCol + wSpanC - 1)
+                                        val newSpanC = (wSpanC - (newC - curCol)).coerceAtLeast(1)
+                                        resizeLeftPx = 0f
+                                        onWidgetGeometryChange(item.id, newC, curRow, newSpanC, wSpanR)
+                                    }
+                                )
                                 // Верхняя ручка растягивания
-                                WidgetResizeHandle(
+                                WidgetEdgeHandle(
+                                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-6).dp),
                                     tokens = tokens,
-                                    modifier = Modifier.align(Alignment.TopCenter).offset(y = (-2).dp),
-                                    isHorizontalEdge = true
-                                ) { _, dy, isEnd ->
-                                    if (!isEnd) {
-                                        deltaTopPx = (deltaTopPx + dy).coerceIn(-baseRow * cellHPx, (wSpanR - 1) * cellHPx)
-                                    } else {
-                                        val shiftR = (deltaTopPx / cellHPx).roundToInt()
-                                        deltaTopPx = 0f
-                                        onUpdateWidgetGeometry(item.id, baseCol, baseRow + shiftR, wSpanC, wSpanR - shiftR)
+                                    onDrag = { d -> resizeTopPx += d.y },
+                                    onDragEnd = {
+                                        val deltaR = (resizeTopPx / cellHPx).roundToInt()
+                                        val newR = (curRow + deltaR).coerceIn(0, curRow + wSpanR - 1)
+                                        val newSpanR = (wSpanR - (newR - curRow)).coerceAtLeast(1)
+                                        resizeTopPx = 0f
+                                        onWidgetGeometryChange(item.id, curCol, newR, wSpanC, newSpanR)
                                     }
-                                }
+                                )
                             }
                         }
                     }
                 } else {
-                    var dragOffset by remember(item.id, baseOffset) { mutableStateOf(Offset.Zero) }
-                    var isDraggingThis by remember { mutableStateOf(false) }
-                    var itemRootCenter by remember { mutableStateOf<Offset?>(null) }
-                    val isFolderHover = hoveredFolderId == item.id
-
-                    val maxX = (canvasW - cellWPx).coerceAtLeast(0f)
-                    val maxY = (canvasH - cellHPx).coerceAtLeast(0f)
-                    val curX = (baseOffset.x + dragOffset.x).coerceIn(0f, maxX)
-                    val curY = (baseOffset.y + dragOffset.y).coerceIn(0f, maxY)
-
+                    // Иконка / Папка / Блок с единым awaitEachGesture (ноль конфликтов тап/перетаскивание/меню!)
                     Box(
                         modifier = Modifier
                             .offset { IntOffset(curX.roundToInt(), curY.roundToInt()) }
-                            .size(cellWDp, cellHDp)
+                            .size(boxWDp, boxHDp)
                             .zIndex(if (isDraggingThis) 10f else 1f)
                             .scale(if (isDraggingThis) 1.1f else if (isFolderHover) 1.08f else 1f)
-                            .onGloballyPositioned { coords ->
-                                itemRootCenter = coords.boundsInRoot().center
-                            }
-                            .pointerInput(item.id, itemCoords, cols, rows) {
-                                var holdActionJob: kotlinx.coroutines.Job? = null
-                                var totalDragDist = 0f
-                                var cancelledForAction = false
+                            .onGloballyPositioned { coords -> itemRootCenter = coords.boundsInRoot().center }
+                            .pointerInput(item.id, cols, rows, canvasW, canvasH) {
+                                val slop = viewConfiguration.touchSlop
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    var movedEarly = false
+                                    var releasedEarly = false
 
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = {
-                                        cancelledForAction = false
-                                        totalDragDist = 0f
-                                        isDraggingThis = true
-                                        onDraggingChange(item.id)
-                                        DeviceStatsUtils.vibrate(context, 18)
-
-                                        holdActionJob?.cancel()
-                                        holdActionJob = scope.launch {
-                                            delay(420L)
-                                            if (isDraggingThis && totalDragDist < 16f) {
-                                                cancelledForAction = true
-                                                isDraggingThis = false
-                                                dragOffset = Offset.Zero
-                                                hoveredFolderId = null
-                                                onDraggingChange(null)
-                                                onItemLongAction(item)
+                                    val timed = withTimeoutOrNull(230L) {
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: continue
+                                            if (!ch.pressed) {
+                                                releasedEarly = true
+                                                ch.consume()
+                                                return@withTimeoutOrNull false
+                                            }
+                                            if ((ch.position - down.position).getDistance() > slop) {
+                                                movedEarly = true
+                                                return@withTimeoutOrNull false
                                             }
                                         }
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        if (cancelledForAction) return@detectDragGesturesAfterLongPress
-                                        change.consume()
-                                        dragOffset += dragAmount
-                                        totalDragDist += hypot(dragAmount.x, dragAmount.y)
-                                        if (totalDragDist > 16f) holdActionJob?.cancel()
-
-                                        val centerX = baseOffset.x + dragOffset.x + cellWPx / 2f
-                                        val centerY = baseOffset.y + dragOffset.y + cellHPx / 2f
-
-                                        val targetFolder = items.firstOrNull { other ->
-                                            other.id != item.id && other.type == "category" && run {
-                                                val oPos = itemCoords[other.id] ?: return@run false
-                                                val oCx = oPos.x + cellWPx / 2f
-                                                val oCy = oPos.y + cellHPx / 2f
-                                                hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
-                                            }
-                                        }
-                                        if (targetFolder?.id != hoveredFolderId) {
-                                            hoveredFolderId = targetFolder?.id
-                                            if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        holdActionJob?.cancel()
-                                        if (cancelledForAction) return@detectDragGesturesAfterLongPress
-                                        val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
-                                        val nx = ((baseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
-                                        val ny = ((baseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
-
-                                        isDraggingThis = false
-                                        dragOffset = Offset.Zero
-                                        hoveredFolderId = null
-                                        onDraggingChange(null)
-
-                                        when {
-                                            folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
-                                            totalDragDist > 8f -> onMovePosition(item.id, nx, ny)
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        holdActionJob?.cancel()
-                                        isDraggingThis = false
-                                        dragOffset = Offset.Zero
-                                        hoveredFolderId = null
-                                        onDraggingChange(null)
+                                        false
                                     }
-                                )
-                            }
-                            .clickable { onItemClick(item, itemRootCenter) },
+
+                                    if (releasedEarly) {
+                                        onItemClick(item, itemRootCenter)
+                                        return@awaitEachGesture
+                                    }
+                                    if (movedEarly || timed != null) {
+                                        return@awaitEachGesture
+                                    }
+
+                                    isDraggingThis = true
+                                    onDraggingChange(item.id)
+                                    DeviceStatsUtils.vibrate(context, 16)
+
+                                    var totalDrag = 0f
+                                    var menuOpened = false
+                                    val menuJob = scope.launch {
+                                        delay(420L)
+                                        if (totalDrag < slop * 1.35f) {
+                                            menuOpened = true
+                                            isDraggingThis = false
+                                            dragOffset = Offset.Zero
+                                            hoveredFolderId = null
+                                            onDraggingChange(null)
+                                            onItemLongAction(item)
+                                        }
+                                    }
+
+                                    try {
+                                        while (true) {
+                                            val ev = awaitPointerEvent()
+                                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                                            if (!ch.pressed) {
+                                                ch.consume()
+                                                break
+                                            }
+                                            val delta = ch.positionChange()
+                                            if (delta != Offset.Zero) {
+                                                ch.consume()
+                                                if (!menuOpened) {
+                                                    dragOffset += delta
+                                                    totalDrag += delta.getDistance()
+                                                    if (totalDrag >= slop * 1.35f) menuJob.cancel()
+
+                                                    val centerX = currentBaseOffset.x + dragOffset.x + boxWPx / 2f
+                                                    val centerY = currentBaseOffset.y + dragOffset.y + boxHPx / 2f
+                                                    val targetFolder = items.firstOrNull { other ->
+                                                        other.id != item.id && other.type == "category" && run {
+                                                            val oPos = currentItemCoords[other.id] ?: return@run false
+                                                            val oCx = oPos.x + cellWPx / 2f
+                                                            val oCy = oPos.y + cellHPx / 2f
+                                                            hypot(centerX - oCx, centerY - oCy) < minOf(cellWPx, cellHPx) * 0.45f
+                                                        }
+                                                    }
+                                                    if (targetFolder?.id != hoveredFolderId) {
+                                                        hoveredFolderId = targetFolder?.id
+                                                        if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } finally {
+                                        menuJob.cancel()
+                                        if (!menuOpened && isDraggingThis) {
+                                            val folderTarget = hoveredFolderId?.let { fId -> items.find { it.id == fId } }
+                                            val nx = ((currentBaseOffset.x + dragOffset.x) / canvasW).coerceIn(0f, 0.96f)
+                                            val ny = ((currentBaseOffset.y + dragOffset.y) / canvasH).coerceIn(0f, 0.96f)
+                                            isDraggingThis = false
+                                            dragOffset = Offset.Zero
+                                            hoveredFolderId = null
+                                            onDraggingChange(null)
+                                            when {
+                                                folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
+                                                totalDrag > 6f -> onMovePosition(item.id, nx, ny)
+                                            }
+                                        } else {
+                                            isDraggingThis = false
+                                            dragOffset = Offset.Zero
+                                            hoveredFolderId = null
+                                            onDraggingChange(null)
+                                        }
+                                    }
+                                }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         DesktopTileContent(
@@ -697,36 +714,26 @@ private fun FreeLauncherCanvas(
 }
 
 @Composable
-private fun WidgetResizeHandle(
-    tokens: NeuThemeTokens,
+private fun WidgetEdgeHandle(
     modifier: Modifier,
-    isHorizontalEdge: Boolean,
-    onDelta: (dx: Float, dy: Float, isEnd: Boolean) -> Unit
+    tokens: NeuThemeTokens,
+    onDrag: (Offset) -> Unit,
+    onDragEnd: () -> Unit
 ) {
-    val w = if (isHorizontalEdge) 44.dp else 18.dp
-    val h = if (isHorizontalEdge) 18.dp else 44.dp
-    val pillW = if (isHorizontalEdge) 28.dp else 6.dp
-    val pillH = if (isHorizontalEdge) 6.dp else 28.dp
     Box(
         modifier = modifier
-            .size(w, h)
+            .size(18.dp)
+            .clip(CircleShape)
+            .background(tokens.accent)
+            .border(2.dp, Color.White, CircleShape)
             .pointerInput(Unit) {
                 detectDragGestures(
-                    onDrag = { ch, amt -> ch.consume(); onDelta(amt.x, amt.y, false) },
-                    onDragEnd = { onDelta(0f, 0f, true) },
-                    onDragCancel = { onDelta(0f, 0f, true) }
+                    onDrag = { ch, amt -> ch.consume(); onDrag(amt) },
+                    onDragEnd = onDragEnd,
+                    onDragCancel = onDragEnd
                 )
-            },
-        contentAlignment = Alignment.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(pillW, pillH)
-                .clip(RoundedCornerShape(999.dp))
-                .background(tokens.accent)
-                .border(1.5.dp, Color.White, RoundedCornerShape(999.dp))
-        )
-    }
+            }
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -755,10 +762,7 @@ fun DesktopGridView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .onGloballyPositioned { center = it.boundsInRoot().center }
-                    .combinedClickable(
-                        onClick = { onItemClick(item, center) },
-                        onLongClick = { onItemLongClick(item) }
-                    ),
+                    .combinedClickable(onClick = { onItemClick(item, center) }, onLongClick = { onItemLongClick(item) }),
                 contentAlignment = Alignment.Center
             ) {
                 DesktopTileContent(item, eff.iconSize.dp, tokens, openWindowIds.contains(item.id), isLockedFn(item), false)
@@ -796,25 +800,14 @@ fun DesktopListView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    if (eff.showIconsInList) {
-                        MenuItemIconBox(item.icon, item.type, item.packageName, 28.dp, tokens)
-                    }
+                Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (eff.showIconsInList) MenuItemIconBox(item.icon, item.type, item.packageName, 28.dp, tokens)
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = (if (locked) "🔒 " else "") + tokens.formatText(item.title.ifBlank { "БЕЗ НАЗВАНИЯ" }),
-                            color = tokens.text,
-                            fontSize = tokens.fontSizeSp.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = tokens.fontFamily,
-                            letterSpacing = tokens.letterSpacingSp.sp,
-                            style = TextStyle(shadow = tokens.textShadow),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = tokens.text, fontSize = tokens.fontSizeSp.sp, fontWeight = FontWeight.SemiBold,
+                            fontFamily = tokens.fontFamily, letterSpacing = tokens.letterSpacingSp.sp,
+                            style = TextStyle(shadow = tokens.textShadow), maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         if (item.statusText.isNotBlank()) {
                             Text(item.statusText, color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -823,10 +816,7 @@ fun DesktopListView(
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (item.badge.isNotBlank()) {
-                        Box(
-                            modifier = Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp).clip(CircleShape).background(tokens.danger).padding(horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        Box(modifier = Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp).clip(CircleShape).background(tokens.danger).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
                             Text(item.badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
@@ -862,38 +852,19 @@ fun DesktopTileContent(
             MenuItemIconBox(item.icon, item.type, item.packageName, iconSize, tokens)
             if (item.badge.isNotBlank()) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .offset(x = 4.dp, y = (-4).dp)
-                        .defaultMinSize(minWidth = 18.dp, minHeight = 18.dp)
-                        .clip(CircleShape)
-                        .background(tokens.danger)
-                        .padding(horizontal = 4.dp),
+                    modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = (-4).dp).defaultMinSize(minWidth = 18.dp, minHeight = 18.dp).clip(CircleShape).background(tokens.danger).padding(horizontal = 4.dp),
                     contentAlignment = Alignment.Center
-                ) {
-                    Text(item.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold)
-                }
+                ) { Text(item.badge, color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold) }
             }
             if (isLocked) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .size(17.dp)
-                        .clip(CircleShape)
-                        .background(tokens.surfaceAlt)
-                        .border(1.dp, tokens.borderColor, CircleShape),
+                    modifier = Modifier.align(Alignment.BottomEnd).size(17.dp).clip(CircleShape).background(tokens.surfaceAlt).border(1.dp, tokens.borderColor, CircleShape),
                     contentAlignment = Alignment.Center
                 ) { Text("🔒", fontSize = 9.sp) }
             }
             if (isRunning) {
                 Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .offset(y = 3.dp)
-                        .width(12.dp)
-                        .height(3.dp)
-                        .clip(CircleShape)
-                        .background(tokens.accent)
+                    modifier = Modifier.align(Alignment.BottomCenter).offset(y = 3.dp).width(12.dp).height(3.dp).clip(CircleShape).background(tokens.accent)
                 )
             }
         }
@@ -901,14 +872,9 @@ fun DesktopTileContent(
         val labelSize = (tokens.fontSizeSp * 0.65f).coerceIn(10f, 13f).sp
         Text(
             text = tokens.formatText(item.title.ifBlank { if (item.type == "category") "ПАПКА" else "БЛОК" }),
-            color = tokens.text,
-            fontSize = labelSize,
-            fontWeight = FontWeight.SemiBold,
-            fontFamily = tokens.fontFamily,
-            letterSpacing = (tokens.letterSpacingSp * 0.4f).sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
+            color = tokens.text, fontSize = labelSize, fontWeight = FontWeight.SemiBold,
+            fontFamily = tokens.fontFamily, letterSpacing = (tokens.letterSpacingSp * 0.4f).sp,
+            maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
             style = TextStyle(shadow = Shadow(color = Color.Black.copy(alpha = 0.65f), offset = Offset(0f, 1f), blurRadius = 3f)),
             modifier = Modifier.fillMaxWidth()
         )
@@ -931,10 +897,7 @@ private fun EmptyDesktopView(
         ) {
             Text(
                 text = "Рабочий стол пуст.\nСоздайте папку, HTML-блок, ярлык или виджет.",
-                color = tokens.textMuted,
-                fontSize = 14.sp,
-                textAlign = TextAlign.Center,
-                fontFamily = tokens.fontFamily
+                color = tokens.textMuted, fontSize = 14.sp, textAlign = TextAlign.Center, fontFamily = tokens.fontFamily
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f), onClick = onAddCategory)

@@ -16,7 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
@@ -64,6 +66,7 @@ data class NeuThemeTokens(
     val letterSpacingSp: Float,
     val uppercase: Boolean,
     val textShadow: Shadow?,
+    val renderStyle: String,
     val bgHex: String,
     val surfaceCss: String,
     val surfaceAltCss: String,
@@ -179,7 +182,10 @@ fun resolveThemeTokens(eff: EffectiveSettings): NeuThemeTokens {
     val accentContrast = if (luma >= 155) Color(0xFF111827) else Color.White
     val accentContrastHex = if (luma >= 155) "#111827" else "#FFFFFF"
 
-    val glassPct = base.glassOpacity.coerceIn(0, 100)
+    val rawGlass = base.glassOpacity.coerceIn(0, 100)
+    val glassPct = if (rawGlass == 100 && palette.renderStyle == "liquid") 58
+        else if (rawGlass == 100 && palette.renderStyle == "aero") 74
+        else rawGlass
     val glassAlpha = glassPct / 100f
     val surface = if (glassPct < 100) baseSurface.copy(alpha = glassAlpha) else baseSurface
     val surfaceAlt = if (glassPct < 100) baseSurfaceAlt.copy(alpha = glassAlpha) else baseSurfaceAlt
@@ -285,6 +291,7 @@ fun resolveThemeTokens(eff: EffectiveSettings): NeuThemeTokens {
         letterSpacingSp = base.letterSpacing,
         uppercase = base.uppercase,
         textShadow = tShadow,
+        renderStyle = palette.renderStyle,
         bgHex = palette.bgHex,
         surfaceCss = surfaceCss,
         surfaceAltCss = surfaceAltCss,
@@ -310,50 +317,138 @@ fun Modifier.neuRaised(
     depthScale: Float = 1f,
     surfaceColor: Color = tokens.surface,
     customBorder: Color? = null
-): Modifier = this
-    .drawBehind {
-        val radiusPx = cornerRadius.toPx()
-        val depthPx = tokens.shadowDepthDp.toPx() * depthScale
-        val blurPx = max(2f, depthPx * 2.1f)
+): Modifier {
+    val style = tokens.renderStyle
+    val shape = RoundedCornerShape(cornerRadius)
+    val surfAlpha = surfaceColor.alpha.coerceIn(0f, 1f)
 
-        drawIntoCanvas { canvas ->
-            val nc = canvas.nativeCanvas
+    val fillModifier = when {
+        surfAlpha <= 0.02f -> Modifier.background(surfaceColor)
+        style == "aero" -> Modifier.background(
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = (0.36f * surfAlpha).coerceIn(0f, 0.45f)),
+                0.46f to surfaceColor.copy(alpha = (surfAlpha * 0.92f).coerceIn(0f, 1f)),
+                0.48f to surfaceColor,
+                1.0f to tokens.surfaceAlt.copy(alpha = surfAlpha)
+            )
+        )
+        style == "3d" -> Modifier.background(
+            Brush.verticalGradient(
+                0.0f to Color.White.copy(alpha = if (tokens.isDark) 0.14f * surfAlpha else 0.75f * surfAlpha),
+                0.18f to surfaceColor,
+                0.85f to surfaceColor,
+                1.0f to Color.Black.copy(alpha = if (tokens.isDark) 0.35f * surfAlpha else 0.14f * surfAlpha)
+            )
+        )
+        style == "liquid" -> Modifier.background(
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.22f * surfAlpha),
+                    surfaceColor,
+                    tokens.accent.copy(alpha = 0.10f * surfAlpha)
+                )
+            )
+        )
+        else -> Modifier.background(surfaceColor)
+    }
 
-            val surfAlphaScale = surfaceColor.alpha.coerceIn(0f, 1f)
-            if (depthPx > 0.5f && surfAlphaScale > 0.05f && tokens.lightShadow.alpha > 0.01f) {
-                val lp = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    color = tokens.lightShadow.copy(alpha = tokens.lightShadow.alpha * surfAlphaScale).toArgb()
-                    maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+    val borderModifier = when {
+        customBorder != null -> Modifier.border(1.5.dp, customBorder, shape)
+        surfAlpha <= 0.02f && tokens.neonColor == null -> Modifier
+        style == "brutal" -> Modifier.border(2.dp, Color(0xFF111111), shape)
+        style == "liquid" -> Modifier.border(
+            1.2.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.68f),
+                    tokens.accent.copy(alpha = 0.42f),
+                    Color.White.copy(alpha = 0.18f)
+                )
+            ),
+            shape
+        )
+        style == "aero" -> Modifier.border(
+            1.1.dp,
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (tokens.isDark) 0.55f else 0.92f),
+                    tokens.borderColor
+                )
+            ),
+            shape
+        )
+        style == "synth" -> Modifier.border(
+            1.2.dp,
+            Brush.linearGradient(colors = listOf(Color(0xFFFF2E93), Color(0xFF00F0FF))),
+            shape
+        )
+        style == "3d" -> Modifier.border(
+            1.2.dp,
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (tokens.isDark) 0.32f else 0.95f),
+                    Color.Black.copy(alpha = if (tokens.isDark) 0.55f else 0.25f)
+                )
+            ),
+            shape
+        )
+        else -> Modifier.border(1.dp, tokens.borderColor, shape)
+    }
+
+    return this
+        .drawBehind {
+            val radiusPx = cornerRadius.toPx()
+            val depthPx = tokens.shadowDepthDp.toPx() * depthScale
+            val blurPx = max(2f, depthPx * 2.1f)
+
+            drawIntoCanvas { canvas ->
+                val nc = canvas.nativeCanvas
+
+                if (style == "brutal" && surfAlpha > 0.05f) {
+                    val off = max(3f, depthPx * 0.85f)
+                    val bp = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        color = Color(0xFF111111).toArgb()
+                    }
+                    nc.drawRoundRect(off, off, size.width + off, size.height + off, radiusPx, radiusPx, bp)
+                } else {
+                    if (style == "neu" && depthPx > 0.5f && surfAlpha > 0.05f && tokens.lightShadow.alpha > 0.01f) {
+                        val lp = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            color = tokens.lightShadow.copy(alpha = tokens.lightShadow.alpha * surfAlpha).toArgb()
+                            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                        }
+                        val offset = -depthPx * 0.72f
+                        nc.drawRoundRect(offset, offset, size.width + offset, size.height + offset, radiusPx, radiusPx, lp)
+                    }
+
+                    if (depthPx > 0.5f && surfAlpha > 0.05f && tokens.darkShadow.alpha > 0.01f) {
+                        val dpPaint = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            color = tokens.darkShadow.copy(alpha = tokens.darkShadow.alpha * surfAlpha).toArgb()
+                            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                        }
+                        val offsetX = if (style == "neu") depthPx * 0.82f else 0f
+                        val offsetY = depthPx * (if (style == "3d") 1.05f else 0.85f)
+                        nc.drawRoundRect(offsetX, offsetY, size.width + offsetX, size.height + offsetY, radiusPx, radiusPx, dpPaint)
+                    }
                 }
-                val offset = -depthPx * 0.72f
-                nc.drawRoundRect(offset, offset, size.width + offset, size.height + offset, radiusPx, radiusPx, lp)
-            }
 
-            if (depthPx > 0.5f && surfAlphaScale > 0.05f && tokens.darkShadow.alpha > 0.01f) {
-                val dpPaint = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    color = tokens.darkShadow.copy(alpha = tokens.darkShadow.alpha * surfAlphaScale).toArgb()
-                    maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                if (tokens.neonColor != null && tokens.neonGlowAlpha > 0.01f) {
+                    val glowBlur = max(4f, 12f * density * tokens.neonBlurMultiplier)
+                    val np = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        color = tokens.neonColor.copy(alpha = tokens.neonGlowAlpha * 0.7f).toArgb()
+                        maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    nc.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, np)
                 }
-                val offset = depthPx * 0.82f
-                nc.drawRoundRect(offset, offset, size.width + offset, size.height + offset, radiusPx, radiusPx, dpPaint)
-            }
-
-            if (tokens.neonColor != null && tokens.neonGlowAlpha > 0.01f) {
-                val glowBlur = max(4f, 12f * density * tokens.neonBlurMultiplier)
-                val np = android.graphics.Paint().apply {
-                    isAntiAlias = true
-                    color = tokens.neonColor.copy(alpha = tokens.neonGlowAlpha * 0.7f).toArgb()
-                    maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
-                }
-                nc.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, np)
             }
         }
-    }
-    .clip(RoundedCornerShape(cornerRadius))
-    .background(surfaceColor)
-    .then(if (surfaceColor.alpha <= 0.02f && tokens.neonColor == null && customBorder == null) Modifier else Modifier.border(1.dp, customBorder ?: tokens.borderColor, RoundedCornerShape(cornerRadius)))
+        .clip(shape)
+        .then(fillModifier)
+        .then(borderModifier)
+}
 
 fun Modifier.neuInset(
     tokens: NeuThemeTokens,
