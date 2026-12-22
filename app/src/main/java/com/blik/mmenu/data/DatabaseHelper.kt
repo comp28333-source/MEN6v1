@@ -65,7 +65,8 @@ class DatabaseHelper(private val context: Context) :
                 cat_settings_json TEXT,
                 app_widget_id INTEGER NOT NULL DEFAULT -1,
                 span_cols INTEGER NOT NULL DEFAULT 4,
-                span_rows INTEGER NOT NULL DEFAULT 2
+                span_rows INTEGER NOT NULL DEFAULT 2,
+                python_mode TEXT NOT NULL DEFAULT 'builtin'
             )
         """.trimIndent())
 
@@ -80,6 +81,9 @@ class DatabaseHelper(private val context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 3) {
+            runCatching { db.execSQL("ALTER TABLE items ADD COLUMN python_mode TEXT NOT NULL DEFAULT 'builtin'") }
+        }
         if (oldVersion < 2) {
             runCatching { db.execSQL("ALTER TABLE items ADD COLUMN app_widget_id INTEGER NOT NULL DEFAULT -1") }
             runCatching { db.execSQL("ALTER TABLE items ADD COLUMN span_cols INTEGER NOT NULL DEFAULT 4") }
@@ -130,7 +134,7 @@ class DatabaseHelper(private val context: Context) :
             SELECT id, type, parent_id, title, icon, code, package_name, visible,
                    adapt_theme, fullscreen, locked, badge, status_text, pos_x, pos_y,
                    sort_order, last_opened_at, open_count, cat_settings_json,
-                   app_widget_id, span_cols, span_rows
+                   app_widget_id, span_cols, span_rows, python_mode
             FROM items ORDER BY sort_order ASC
         """.trimIndent()
         readableDatabase.rawQuery(sql, null).use { c ->
@@ -163,7 +167,8 @@ class DatabaseHelper(private val context: Context) :
                         catSettings = catSettings,
                         appWidgetId = c.getInt(19),
                         spanCols = c.getInt(20).coerceIn(1, 12),
-                        spanRows = c.getInt(21).coerceIn(1, 16)
+                        spanRows = c.getInt(21).coerceIn(1, 16),
+                        pythonMode = c.getString(22) ?: "builtin"
                     )
                 )
             }
@@ -194,6 +199,7 @@ class DatabaseHelper(private val context: Context) :
         put("app_widget_id", item.appWidgetId)
         put("span_cols", item.spanCols)
         put("span_rows", item.spanRows)
+        put("python_mode", item.pythonMode)
     }
 
     fun upsertItem(item: MenuItem) {
@@ -357,6 +363,6 @@ class DatabaseHelper(private val context: Context) :
 
     companion object {
         private const val DB_NAME = "mmenu6.db"
-        private const val DB_VERSION = 2
+        private const val DB_VERSION = 3
     }
 }

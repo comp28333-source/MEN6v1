@@ -642,6 +642,9 @@ private fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems: 
             NeuActionPill("+ Папка", tokens, modifier = Modifier.weight(1f)) {
                 vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = parentId; vm.showCategoryEditor.value = true
             }
+            NeuActionPill("+ .py", tokens, modifier = Modifier.weight(1f)) {
+                vm.editingPythonId.value = null; vm.pythonEditorParentId.value = parentId; vm.showPythonEditor.value = true
+            }
             NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
                 vm.editingBlockId.value = null; vm.blockEditorParentId.value = parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true
             }
@@ -677,7 +680,9 @@ private fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems: 
                             modifier = Modifier.weight(1f).neuInset(tokens).clickable {
                                 when {
                                     isCat -> { filterQuery = ""; vm.manageParentId.value = item.id }
-                                    item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
+                                    item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
+                                    item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
+                                item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
                                     item.type == "app" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
                                     else -> vm.actionSheetItemId.value = item.id
                                 }
@@ -701,6 +706,8 @@ private fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems: 
                         MiniSquareBtn("✎", tokens, color = tokens.accent) {
                             when {
                                 isCat -> { vm.editingCategoryId.value = item.id; vm.categoryEditorParentId.value = item.parentId; vm.showCategoryEditor.value = true }
+                                item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
+                                    item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
                                 item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
                                 item.type == "app" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
                                 else -> vm.actionSheetItemId.value = item.id

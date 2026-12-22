@@ -85,6 +85,7 @@ fun SearchModal(
                         val kindLabel = when (item.type) {
                             "category" -> "📁 Папка"
                             "app" -> "📱 Приложение"
+                            "python" -> "🐍 Python"
                             else -> "🧩 Блок"
                         }
                         Row(
@@ -289,6 +290,10 @@ fun ActionSheetModal(
                         vm.editingCategoryId.value = item.id
                         vm.categoryEditorParentId.value = item.parentId
                         vm.showCategoryEditor.value = true
+                    } else if (item.type == "python") {
+                        vm.editingPythonId.value = item.id
+                        vm.pythonEditorParentId.value = item.parentId
+                        vm.showPythonEditor.value = true
                     } else {
                         vm.editingBlockId.value = item.id
                         vm.blockEditorParentId.value = item.parentId

@@ -38,6 +38,7 @@ import com.blik.mmenu.ui.dialogs.*
 import com.blik.mmenu.ui.screens.AppDrawerOverlay
 import com.blik.mmenu.ui.screens.DesktopScreen
 import com.blik.mmenu.ui.screens.FolderPopupOverlay
+import com.blik.mmenu.ui.screens.PythonConsoleOverlay
 import com.blik.mmenu.ui.screens.WorkspaceOverlay
 import com.blik.mmenu.ui.theme.DesktopWallpaperLayer
 import com.blik.mmenu.ui.theme.ProvideNeuTheme
@@ -204,6 +205,13 @@ class MainActivity : FragmentActivity() {
         val editCatId by vm.editingCategoryId.collectAsState()
         val catEditorParentId by vm.categoryEditorParentId.collectAsState()
         val showBlockEditor by vm.showBlockEditor.collectAsState()
+        val showPythonEditor by vm.showPythonEditor.collectAsState()
+        val editPythonId by vm.editingPythonId.collectAsState()
+        val pythonEditorParentId by vm.pythonEditorParentId.collectAsState()
+        val activePythonItemId by vm.activePythonItemId.collectAsState()
+        val pythonOutput by vm.pythonOutput.collectAsState()
+        val pythonIsRunning by vm.pythonIsRunning.collectAsState()
+        val pythonWaitingInput by vm.pythonWaitingInput.collectAsState()
         val editBlockId by vm.editingBlockId.collectAsState()
         val blockEditorParentId by vm.blockEditorParentId.collectAsState()
         val prefillCode by vm.prefillBlockCode.collectAsState()
@@ -230,6 +238,8 @@ class MainActivity : FragmentActivity() {
         var pickedAppIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedDrawerIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var pickedPyIconUrl by remember { mutableStateOf<String?>(null) }
+        var pickedPyContent by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedImportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
         var pendingWebFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
@@ -327,10 +337,24 @@ class MainActivity : FragmentActivity() {
                                 "category" -> pickedCatIconUrl = dataUrl
                                 "app" -> pickedAppIconUrl = dataUrl
                                 "drawer" -> pickedDrawerIconUrl = dataUrl
+                                "python" -> pickedPyIconUrl = dataUrl
                                 else -> pickedBlockIconUrl = dataUrl
                             }
                             vm.showToast("Иконка загружена")
                         } else vm.showToast("Не удалось загрузить иконку")
+                    }
+                }
+            }
+        }
+
+        val pyFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val txt = ImageAndFileUtils.readTextFromUri(this@MainActivity, uri)
+                    val fname = getFileNameFromUri(uri)
+                    withContext(Dispatchers.Main) {
+                        if (txt != null) { pickedPyContent = fname to txt; vm.showToast(".py файл загружен") }
+                        else vm.showToast("Ошибка чтения файла")
                     }
                 }
             }
@@ -412,6 +436,7 @@ class MainActivity : FragmentActivity() {
             when {
                 showErrConsole -> vm.showErrorConsole.value = false
                 showBlockEditor -> vm.showBlockEditor.value = false
+                showPythonEditor -> vm.showPythonEditor.value = false
                 showCatEditor -> vm.showCategoryEditor.value = false
                 showAppEditor -> vm.showAppEditor.value = false
                 editWidgetId != null -> vm.editingWidgetId.value = null
@@ -428,6 +453,7 @@ class MainActivity : FragmentActivity() {
                 showSettings -> vm.showSettingsModal.value = false
                 showAppDrawer -> vm.showAppDrawer.value = false
                 activeWidgetEditId != null -> vm.activeWidgetEditId.value = null
+                activePythonItemId != null -> vm.closePythonConsole()
                 isWorkspaceOpen -> {
                     val activeWv = activeWindowId?.let { vm.webViewPool[it] }
                     if (!splitMode && activeWv != null) {
@@ -483,6 +509,19 @@ class MainActivity : FragmentActivity() {
                     )
                 }
 
+                activePythonItemId?.let { pyId ->
+                    allItems.find { it.id == pyId && it.type == "python" }?.let { pyItem ->
+                        PythonConsoleOverlay(
+                            vm = vm,
+                            tokens = tokens,
+                            item = pyItem,
+                            output = pythonOutput,
+                            isRunning = pythonIsRunning,
+                            waitingInput = pythonWaitingInput
+                        )
+                    }
+                }
+
                 if (isWorkspaceOpen && openWindows.isNotEmpty()) {
                     WorkspaceOverlay(
                         vm = vm, tokens = tokens, openWindows = openWindows, activeWindowId = activeWindowId,
@@ -513,6 +552,27 @@ class MainActivity : FragmentActivity() {
                         editCatId = editCatId, defaultParentId = catEditorParentId,
                         pickedIconDataUrl = pickedCatIconUrl, onClearPickedIcon = { pickedCatIconUrl = null },
                         onRequestPickPhoto = { iconPickTarget = "category"; iconPhotoPicker.launch("image/*") }
+                    )
+                }
+
+                if (showPythonEditor) {
+                    PythonEditorDialog(
+                        vm = vm,
+                        settings = settings,
+                        tokens = tokens,
+                        allItems = allItems,
+                        editPythonId = editPythonId,
+                        defaultParentId = pythonEditorParentId,
+                        pickedIconDataUrl = pickedPyIconUrl,
+                        pickedPyContent = pickedPyContent,
+                        onClearPickedIcon = { pickedPyIconUrl = null },
+                        onClearPickedPy = { pickedPyContent = null },
+                        onRequestPickPhoto = { iconPickTarget = "python"; iconPhotoPicker.launch("image/*") },
+                        onRequestPickPyFile = { pyFilePicker.launch(arrayOf("text/x-python", "text/plain", "*/*")) },
+                        onExportSinglePy = { title, pyCode ->
+                            val safe = title.lowercase().replace(Regex("[^a-zа-я0-9_-]+"), "_")
+                            saveFileViaSaf("$safe.py", pyCode)
+                        }
                     )
                 }
 

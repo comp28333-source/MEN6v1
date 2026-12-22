@@ -495,7 +495,8 @@ fun MenuViewModel.moveItemToParent(itemId: String, newParentId: String?, toastLa
 }
 
 fun MenuViewModel.moveSiblingOrder(itemId: String, parentId: String?, delta: Int) {
-    val siblings = _items.value.filter { it.parentId == parentId }.toMutableList()
+    val all = _items.value
+    val siblings = all.filter { it.parentId == parentId }.toMutableList()
     val idx = siblings.indexOfFirst { it.id == itemId }
     val target = idx + delta
     if (idx < 0 || target < 0 || target >= siblings.size) return
@@ -504,8 +505,24 @@ fun MenuViewModel.moveSiblingOrder(itemId: String, parentId: String?, delta: Int
     siblings[target] = tmp
 
     val reindexed = siblings.mapIndexed { i, it -> it.copy(sortOrder = i) }
-    val map = reindexed.associateBy { it.id }
-    _items.value = _items.value.map { map[it.id] ?: it }
+    var cursor = 0
+    _items.value = all.map { if (it.parentId == parentId) reindexed[cursor++] else it }
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(reindexed) }
+}
+
+fun MenuViewModel.reorderFolderItems(parentId: String?, draggedId: String, targetId: String) {
+    if (draggedId == targetId) return
+    val all = _items.value
+    val siblings = all.filter { it.parentId == parentId }.toMutableList()
+    val fromIdx = siblings.indexOfFirst { it.id == draggedId }
+    val toIdx = siblings.indexOfFirst { it.id == targetId }
+    if (fromIdx < 0 || toIdx < 0) return
+    val moved = siblings.removeAt(fromIdx)
+    siblings.add(toIdx, moved)
+
+    val reindexed = siblings.mapIndexed { i, it -> it.copy(sortOrder = i) }
+    var cursor = 0
+    _items.value = all.map { if (it.parentId == parentId) reindexed[cursor++] else it }
     viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(reindexed) }
 }
 
@@ -879,4 +896,69 @@ fun MenuViewModel.updateWidgetSpan(itemId: String, spanCols: Int, spanRows: Int)
     val curCol = ((item.posX * cols).roundToInt()).coerceIn(0, cols - 1)
     val curRow = ((item.posY * rows).roundToInt()).coerceIn(0, rows - 1)
     updateWidgetGeometryAndShiftIcons(itemId, curCol, curRow, spanCols, spanRows)
+}
+
+
+fun MenuViewModel.savePythonBlock(
+    editId: String?,
+    title: String,
+    parentId: String?,
+    icon: String,
+    code: String,
+    pythonMode: String,
+    pinned: Boolean,
+    locked: Boolean
+) {
+    val cleanTitle = title.trim().ifBlank { "PYTHON СКРИПТ" }
+    val all = _items.value.toMutableList()
+    val targetId: String
+    val savedItem: MenuItem
+
+    if (locked && _passwordHash.value.isBlank()) {
+        showToast("Для замка задайте пароль/PIN в Настройках")
+    }
+
+    if (editId != null) {
+        val existing = all.find { it.id == editId }
+        targetId = editId
+        savedItem = (existing ?: MenuItem(id = editId, type = "python")).copy(
+            type = "python",
+            parentId = parentId,
+            title = cleanTitle,
+            icon = icon,
+            code = code,
+            pythonMode = pythonMode,
+            locked = locked
+        )
+        val idx = all.indexOfFirst { it.id == editId }
+        if (idx >= 0) all[idx] = savedItem else all.add(savedItem)
+        showToast("Python-блок обновлён")
+    } else {
+        targetId = "py_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
+        val (px, py) = findFreeDesktopSlot(parentId)
+        val nextSort = (all.maxOfOrNull { it.sortOrder } ?: 0) + 1
+        savedItem = MenuItem(
+            id = targetId,
+            type = "python",
+            parentId = parentId,
+            title = cleanTitle,
+            icon = icon,
+            code = code,
+            pythonMode = pythonMode,
+            visible = true,
+            locked = locked,
+            posX = px,
+            posY = py,
+            sortOrder = nextSort
+        )
+        all.add(savedItem)
+        showToast("Python-блок добавлен")
+    }
+
+    _items.value = all
+    updatePinState(targetId, pinned)
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(savedItem)
+        refreshStorageStats()
+    }
 }

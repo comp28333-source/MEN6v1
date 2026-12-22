@@ -300,6 +300,10 @@ fun DesktopScreen(
                     showDesktopAddModal = false
                     vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true
                 }
+                NeuActionPill("🐍 Новый Python (.py)", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    vm.editingPythonId.value = null; vm.pythonEditorParentId.value = null; vm.showPythonEditor.value = true
+                }
                 NeuActionPill("🧩 Новый HTML-блок", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
                     showDesktopAddModal = false
                     vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true
@@ -855,7 +859,8 @@ private fun EmptyDesktopView(
                 NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f), onClick = onAddBlock)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                NeuActionPill("+ Приложение", tokens, modifier = Modifier.weight(1f), onClick = onAddApp)
+                NeuActionPill("+ Python", tokens, modifier = Modifier.weight(1f)) { vm.editingPythonId.value = null; vm.pythonEditorParentId.value = null; vm.showPythonEditor.value = true }
+                NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f), onClick = onAddApp)
                 NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f), onClick = onAddWidget)
             }
         }

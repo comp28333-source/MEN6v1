@@ -113,6 +113,7 @@ data class MenuItem(
     val icon: String = "",
     val code: String = "",
     val packageName: String = "",
+    val pythonMode: String = "builtin",
     val appWidgetId: Int = -1,
     val spanCols: Int = 4,
     val spanRows: Int = 2,
@@ -292,6 +293,19 @@ object AppPresets {
         "car" to """<path d="M14 16H9m10 0h3v-3.15a1 1 0 0 0-.84-.99L16 11l-2.7-3.6a1 1 0 0 0-.8-.4H5.24a2 2 0 0 0-1.8 1.1l-.8 1.63A6 6 0 0 0 2 12.42V16h2"/><circle cx="6.5" cy="16.5" r="2.5"/><circle cx="16.5" cy="16.5" r="2.5"/>""",
         "med" to """<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>"""
     )
+
+
+    const val PYTHON_TEMPLATE = """import datetime, math, platform
+
+print("=== blLauncher Python ===")
+print("Время:", datetime.datetime.now().strftime("%H:%M:%S"))
+print("Система:", platform.machine())
+
+name = input("Как вас зовут? ")
+print(f"Привет, {name}! sqrt(144) = {math.sqrt(144)}")
+"""
+
+    const val TERMUX_HTTP_RUNNER_CMD = """python3 -c "import http.server,json,subprocess;exec('class H(http.server.BaseHTTPRequestHandler):\n def do_POST(s):\n  d=json.loads(s.rfile.read(int(s.headers[\"Content-Length\"])));p=subprocess.run([\"python3\",\"-c\",d[\"code\"]],capture_output=True,text=True);s.send_response(200);s.end_headers();s.wfile.write(json.dumps({\"out\":p.stdout+p.stderr}).encode())\nhttp.server.HTTPServer((\"127.0.0.1\",8765),H).serve_forever()')" """
 
     const val BLOCK_TEMPLATE = """<div class="card" style="display:flex; flex-direction:column; gap:12px;">
   <h2 style="margin:0;">Мой блок</h2>

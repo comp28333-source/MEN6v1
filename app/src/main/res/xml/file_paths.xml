@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path name="py_cache" path="." />
+    <files-path name="py_files" path="." />
+    <external-path name="ext_files" path="." />
+</paths>

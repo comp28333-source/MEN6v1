@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -251,14 +252,29 @@ fun CategoryEditorDialog(
                 }
 
                 NeuSectionLabel("ТЕМА КАТЕГОРИИ", tokens)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    NeuChoiceChip("Общая", catTheme == "inherit", tokens, Modifier.weight(1f)) { catTheme = "inherit" }
-                    NeuChoiceChip("Тёмная", catTheme == "dark", tokens, Modifier.weight(1f)) { catTheme = "dark" }
-                    NeuChoiceChip("Светлая", catTheme == "light", tokens, Modifier.weight(1f)) { catTheme = "light" }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    listOf("ocean" to "Океан", "emerald" to "Изумр.", "amethyst" to "Аметист", "cyber" to "Графит").forEach { (k, lbl) ->
-                        NeuChoiceChip(lbl, catTheme == k, tokens, Modifier.weight(1f)) { catTheme = k }
+                NeuChoiceChip("Общая (как в настройках)", catTheme == "inherit", tokens, Modifier.fillMaxWidth()) { catTheme = "inherit" }
+                AppPresets.THEMES.entries.toList().chunked(2).forEach { rowEntries ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                        rowEntries.forEach { (k, pal) ->
+                            val dotSurf = parseHexColor(pal.surfaceHex)
+                            val dotAcc = parseHexColor(pal.defaultAccent)
+                            NeuChoiceChip(
+                                label = pal.name,
+                                selected = catTheme == k,
+                                tokens = tokens,
+                                modifier = Modifier.weight(1f),
+                                leading = {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(13.dp)
+                                            .clip(CircleShape)
+                                            .background(Brush.linearGradient(listOf(dotSurf, dotAcc)))
+                                            .border(1.dp, Color.Gray.copy(alpha = 0.5f), CircleShape)
+                                    )
+                                }
+                            ) { catTheme = k }
+                        }
+                        if (rowEntries.size == 1) Spacer(Modifier.weight(1f))
                     }
                 }
 
@@ -846,6 +862,168 @@ fun WidgetResizeDialog(
                 }
                 NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f), onClick = onDismiss)
             }
+        }
+    }
+}
+
+@Composable
+fun PythonEditorDialog(
+    vm: MenuViewModel,
+    settings: MenuSettings,
+    tokens: NeuThemeTokens,
+    allItems: List<MenuItem>,
+    editPythonId: String?,
+    defaultParentId: String?,
+    pickedIconDataUrl: String?,
+    pickedPyContent: Pair<String, String>?,
+    onClearPickedIcon: () -> Unit,
+    onClearPickedPy: () -> Unit,
+    onRequestPickPhoto: () -> Unit,
+    onRequestPickPyFile: () -> Unit,
+    onExportSinglePy: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val existing = remember(editPythonId, allItems) {
+        editPythonId?.let { id -> allItems.find { it.id == id && it.type == "python" } }
+    }
+
+    var title by remember(editPythonId) { mutableStateOf(existing?.title ?: "") }
+    var parentId by remember(editPythonId, defaultParentId) { mutableStateOf(existing?.parentId ?: defaultParentId) }
+    var iconValue by remember(editPythonId) { mutableStateOf(existing?.icon ?: "") }
+    var iconInputText by remember(editPythonId) {
+        mutableStateOf(if (existing?.icon?.startsWith("data:image/") == true) "" else (existing?.icon ?: ""))
+    }
+    var code by remember(editPythonId) { mutableStateOf(existing?.code ?: "") }
+    var pythonMode by remember(editPythonId) { mutableStateOf(existing?.pythonMode ?: "builtin") }
+    var pinned by remember(editPythonId) { mutableStateOf(existing != null && settings.pinnedIds.contains(existing.id)) }
+    var locked by remember(editPythonId) { mutableStateOf(existing?.locked ?: false) }
+    var showSvgPicker by remember { mutableStateOf(false) }
+
+    LaunchedEffect(pickedIconDataUrl) {
+        if (!pickedIconDataUrl.isNullOrBlank()) {
+            iconValue = pickedIconDataUrl
+            iconInputText = ""
+            onClearPickedIcon()
+        }
+    }
+    LaunchedEffect(pickedPyContent) {
+        if (pickedPyContent != null) {
+            val (fname, pyCode) = pickedPyContent
+            code = pyCode
+            if (title.isBlank()) title = fname.replace(Regex("\\.py$", RegexOption.IGNORE_CASE), "")
+            onClearPickedPy()
+        }
+    }
+
+    NeuModalDialog(
+        title = if (existing != null) "РЕДАКТИРОВАТЬ PYTHON (.PY)" else "НОВЫЙ PYTHON-БЛОК",
+        tokens = tokens,
+        wide = true,
+        onDismiss = { vm.showPythonEditor.value = false }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            NeuSectionLabel("НАЗВАНИЕ БЛОКА", tokens)
+            NeuInputField(title, { title = it }, "Например: ПАРСЕР или КАЛЬКУЛЯТОР", tokens)
+
+            NeuSectionLabel("РАСПОЛОЖЕНИЕ (ПАПКА)", tokens)
+            CategoryParentSelector(parentId, allItems, null, tokens) { parentId = it }
+
+            NeuSectionLabel("ИКОНКА БЛОКА", tokens)
+            Row(
+                modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MenuItemIconBox(iconValue, "python", "", 56.dp, tokens)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NeuActionPill("✨ Иконки", tokens) { showSvgPicker = true }
+                        NeuActionPill("🖼 Фото", tokens, onClick = onRequestPickPhoto)
+                        NeuActionPill("Сброс", tokens) { iconValue = ""; iconInputText = "" }
+                    }
+                    NeuInputField(iconInputText, { iconInputText = it; iconValue = it.trim() }, "URL, <svg> или эмодзи", tokens)
+                }
+            }
+
+            NeuSectionLabel("РЕЖИМ ЗАПУСКА PYTHON", tokens)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("🐍 Встроенный", pythonMode == "builtin", tokens, Modifier.weight(1f)) { pythonMode = "builtin" }
+                NeuChoiceChip("💻 Termux (окно)", pythonMode == "termux_bg", tokens, Modifier.weight(1f)) { pythonMode = "termux_bg" }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("🖥 Termux (терм.)", pythonMode == "termux_ui", tokens, Modifier.weight(1f)) { pythonMode = "termux_ui" }
+                NeuChoiceChip("📱 Pydroid 3", pythonMode == "pydroid3", tokens, Modifier.weight(1f)) { pythonMode = "pydroid3" }
+            }
+            if (pythonMode == "termux_bg") {
+                NeuActionPill("📋 Скопировать команду сервера для Termux", tokens, modifier = Modifier.fillMaxWidth()) {
+                    ImageAndFileUtils.copyToClipboard(context, AppPresets.TERMUX_HTTP_RUNNER_CMD)
+                    vm.showToast("Команда скопирована — запустите в Termux")
+                }
+            }
+
+            NeuSectionLabel("КОД PYTHON (.PY)", tokens)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("📄 Шаблон", tokens, modifier = Modifier.weight(1f)) {
+                    code = AppPresets.PYTHON_TEMPLATE
+                    vm.showToast("Шаблон Python вставлен")
+                }
+                NeuActionPill("📁 .py файл", tokens, modifier = Modifier.weight(1f), onClick = onRequestPickPyFile)
+                NeuActionPill("📋 Вставить", tokens, modifier = Modifier.weight(1f)) {
+                    val clip = ImageAndFileUtils.readFromClipboard(context)
+                    if (!clip.isNullOrBlank()) { code = clip; vm.showToast("Вставлено из буфера") }
+                    else vm.showToast("Буфер пуст")
+                }
+                NeuActionPill("✕", tokens) { code = "" }
+            }
+
+            Box(
+                modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 260.dp).neuInset(tokens).padding(12.dp)
+            ) {
+                if (code.isEmpty()) {
+                    Text("print('Hello from blLauncher Python!')", color = tokens.textMuted.copy(alpha = 0.6f), fontSize = 12.sp)
+                }
+                BasicTextField(
+                    value = code,
+                    onValueChange = { code = it },
+                    textStyle = TextStyle(color = tokens.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
+                    cursorBrush = SolidColor(tokens.accent),
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                )
+            }
+
+            NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
+            NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
+
+            if (existing != null) {
+                NeuActionPill("⬇ Скачать скрипт (.py)", tokens, modifier = Modifier.fillMaxWidth()) {
+                    onExportSinglePy(existing.title.ifBlank { "script" }, code)
+                }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("СОХРАНИТЬ", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                    if (code.isBlank()) {
+                        vm.showToast("Введите код Python")
+                        return@NeuActionPill
+                    }
+                    vm.savePythonBlock(existing?.id, title, parentId, iconValue, code, pythonMode, pinned, locked)
+                    vm.showPythonEditor.value = false
+                }
+                NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f)) {
+                    vm.showPythonEditor.value = false
+                }
+            }
+        }
+    }
+
+    if (showSvgPicker) {
+        IconPickerDialog(tokens = tokens, onDismiss = { showSvgPicker = false }) { chosenVec ->
+            iconValue = chosenVec
+            iconInputText = ""
+            showSvgPicker = false
         }
     }
 }

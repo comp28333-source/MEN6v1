@@ -193,6 +193,7 @@ private fun DefaultTileIcon(itemType: String, size: Dp, corner: Dp, tokens: NeuT
         "category" -> Icons.Rounded.Folder
         "settings" -> Icons.Rounded.Settings
         "drawer" -> Icons.Rounded.Apps
+        "python" -> Icons.Rounded.Terminal
         else -> Icons.Rounded.GridView
     }
     Box(

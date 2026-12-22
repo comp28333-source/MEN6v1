@@ -18,6 +18,8 @@ import com.blik.mmenu.ui.theme.NeuThemeTokens
 import com.blik.mmenu.ui.theme.resolveThemeTokens
 import com.blik.mmenu.util.AppLauncherUtils
 import com.blik.mmenu.util.ImageAndFileUtils
+import com.blik.mmenu.util.PythonRunner
+import java.util.concurrent.LinkedBlockingQueue
 import com.blik.mmenu.util.SecurityUtils
 import com.blik.mmenu.util.SystemBarsUtils
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +99,15 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val categoryEditorParentId = MutableStateFlow<String?>(null)
 
     val showBlockEditor = MutableStateFlow(false)
+    val showPythonEditor = MutableStateFlow(false)
+    val editingPythonId = MutableStateFlow<String?>(null)
+    val pythonEditorParentId = MutableStateFlow<String?>(null)
+    val activePythonItemId = MutableStateFlow<String?>(null)
+    val pythonOutput = MutableStateFlow("")
+    val pythonIsRunning = MutableStateFlow(false)
+    val pythonWaitingInput = MutableStateFlow(false)
+    private var pythonInputQueue = LinkedBlockingQueue<String>(4)
+    private var pythonRunJob: Job? = null
     val editingBlockId = MutableStateFlow<String?>(null)
     val blockEditorParentId = MutableStateFlow<String?>(null)
     val prefillBlockCode = MutableStateFlow<String?>(null)
@@ -460,6 +471,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
                 showAppDrawer.value = true
             }
             "widget" -> Unit
+            "python" -> launchPythonBlock(item.id)
             "app" -> {
                 requestVaultUnlock(item) {
                     recordItemOpen(item.id)
@@ -482,6 +494,75 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // --- Windows & Split View ---
+
+
+    fun launchPythonBlock(itemId: String) {
+        val item = _items.value.find { it.id == itemId && it.type == "python" } ?: return
+        requestVaultUnlock(item) {
+            recordItemOpen(item.id)
+            when (item.pythonMode) {
+                "pydroid3" -> {
+                    PythonRunner.openInPydroid3(getApplication(), item.title, item.code)
+                        .onFailure { showToast("Pydroid 3 не найден: ${it.message}") }
+                }
+                "termux_ui" -> {
+                    PythonRunner.openInTermuxTerminal(getApplication(), item.title, item.code)
+                        .onSuccess { showToast("Запуск в Termux...") }
+                        .onFailure { showToast("Не удалось открыть Termux (разрешите allow-external-apps)") }
+                }
+                else -> {
+                    activePythonItemId.value = item.id
+                    runPythonConsoleScript(item)
+                }
+            }
+        }
+    }
+
+    fun runPythonConsoleScript(item: MenuItem) {
+        pythonRunJob?.cancel()
+        pythonInputQueue.clear()
+        pythonOutput.value = ">>> Запуск (${if (item.pythonMode == "termux_bg") "Termux" else "Python 3.11"})...
+"
+        pythonIsRunning.value = true
+        pythonWaitingInput.value = false
+
+        pythonRunJob = viewModelScope.launch(Dispatchers.IO) {
+            try {
+                if (item.pythonMode == "termux_bg") {
+                    PythonRunner.runTermuxHttp(item.code) { chunk ->
+                        pythonOutput.value = (pythonOutput.value + chunk).takeLast(60_000)
+                    }
+                } else {
+                    PythonRunner.runBuiltIn(
+                        context = getApplication(),
+                        code = item.code,
+                        inputQueue = pythonInputQueue,
+                        onWaitingInput = { waiting -> pythonWaitingInput.value = waiting },
+                        onOutput = { chunk -> pythonOutput.value = (pythonOutput.value + chunk).takeLast(60_000) }
+                    )
+                }
+            } finally {
+                pythonWaitingInput.value = false
+                pythonIsRunning.value = false
+                pythonOutput.value = (pythonOutput.value + "
+[Завершено]").takeLast(60_000)
+            }
+        }
+    }
+
+    fun submitPythonInput(line: String) {
+        pythonOutput.value = pythonOutput.value + line + "
+"
+        pythonInputQueue.offer(line)
+    }
+
+    fun closePythonConsole() {
+        pythonInputQueue.offer("__CANCEL__")
+        pythonRunJob?.cancel()
+        pythonWaitingInput.value = false
+        pythonIsRunning.value = false
+        activePythonItemId.value = null
+    }
 
     fun launchBlock(itemId: String) {
         val item = _items.value.find { it.id == itemId && it.type == "block" } ?: return
