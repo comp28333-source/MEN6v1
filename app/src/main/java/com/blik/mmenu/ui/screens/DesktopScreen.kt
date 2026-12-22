@@ -208,7 +208,8 @@ fun DesktopScreen(
                         onAddCategory = { vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true },
                         onAddBlock = { vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true },
                         onAddApp = { vm.appPickerParentId.value = null; if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync(); vm.showAppPicker.value = true },
-                        onAddWidget = { vm.loadInstalledWidgetsAsync(); vm.showWidgetPicker.value = true }
+                        onAddWidget = { vm.loadInstalledWidgetsAsync(); vm.showWidgetPicker.value = true },
+                        onAddPython = { vm.editingPythonId.value = null; vm.pythonEditorParentId.value = null; vm.showPythonEditor.value = true }
                     )
                 } else {
                     when (settings.menuStyle) {
@@ -842,7 +843,8 @@ private fun EmptyDesktopView(
     onAddCategory: () -> Unit,
     onAddBlock: () -> Unit,
     onAddApp: () -> Unit,
-    onAddWidget: () -> Unit
+    onAddWidget: () -> Unit,
+    onAddPython: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Column(
@@ -859,7 +861,7 @@ private fun EmptyDesktopView(
                 NeuActionPill("+ Блок", tokens, isPrimary = true, modifier = Modifier.weight(1f), onClick = onAddBlock)
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                NeuActionPill("+ Python", tokens, modifier = Modifier.weight(1f)) { vm.editingPythonId.value = null; vm.pythonEditorParentId.value = null; vm.showPythonEditor.value = true }
+                NeuActionPill("+ Python", tokens, modifier = Modifier.weight(1f), onClick = onAddPython)
                 NeuActionPill("+ Прил.", tokens, modifier = Modifier.weight(1f), onClick = onAddApp)
                 NeuActionPill("+ Виджет", tokens, modifier = Modifier.weight(1f), onClick = onAddWidget)
             }

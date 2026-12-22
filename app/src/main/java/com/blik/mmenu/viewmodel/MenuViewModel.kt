@@ -521,8 +521,8 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     fun runPythonConsoleScript(item: MenuItem) {
         pythonRunJob?.cancel()
         pythonInputQueue.clear()
-        pythonOutput.value = ">>> Запуск (${if (item.pythonMode == "termux_bg") "Termux" else "Python 3.11"})...
-"
+        val modeLabel = if (item.pythonMode == "termux_bg") "Termux" else "Python 3.11"
+        pythonOutput.value = ">>> Запуск ($modeLabel)...\n"
         pythonIsRunning.value = true
         pythonWaitingInput.value = false
 
@@ -544,15 +544,13 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             } finally {
                 pythonWaitingInput.value = false
                 pythonIsRunning.value = false
-                pythonOutput.value = (pythonOutput.value + "
-[Завершено]").takeLast(60_000)
+                pythonOutput.value = (pythonOutput.value + "\n[Завершено]").takeLast(60_000)
             }
         }
     }
 
     fun submitPythonInput(line: String) {
-        pythonOutput.value = pythonOutput.value + line + "
-"
+        pythonOutput.value = pythonOutput.value + line + "\n"
         pythonInputQueue.offer(line)
     }
 
