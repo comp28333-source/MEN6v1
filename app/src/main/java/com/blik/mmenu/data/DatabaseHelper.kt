@@ -66,7 +66,8 @@ class DatabaseHelper(private val context: Context) :
                 app_widget_id INTEGER NOT NULL DEFAULT -1,
                 span_cols INTEGER NOT NULL DEFAULT 4,
                 span_rows INTEGER NOT NULL DEFAULT 2,
-                python_mode TEXT NOT NULL DEFAULT 'builtin'
+                python_mode TEXT NOT NULL DEFAULT 'builtin',
+                keep_alive_bg INTEGER NOT NULL DEFAULT 0
             )
         """.trimIndent())
 
@@ -81,6 +82,9 @@ class DatabaseHelper(private val context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 4) {
+            runCatching { db.execSQL("ALTER TABLE items ADD COLUMN keep_alive_bg INTEGER NOT NULL DEFAULT 0") }
+        }
         if (oldVersion < 3) {
             runCatching { db.execSQL("ALTER TABLE items ADD COLUMN python_mode TEXT NOT NULL DEFAULT 'builtin'") }
         }
@@ -134,7 +138,7 @@ class DatabaseHelper(private val context: Context) :
             SELECT id, type, parent_id, title, icon, code, package_name, visible,
                    adapt_theme, fullscreen, locked, badge, status_text, pos_x, pos_y,
                    sort_order, last_opened_at, open_count, cat_settings_json,
-                   app_widget_id, span_cols, span_rows, python_mode
+                   app_widget_id, span_cols, span_rows, python_mode, keep_alive_bg
             FROM items ORDER BY sort_order ASC
         """.trimIndent()
         readableDatabase.rawQuery(sql, null).use { c ->
@@ -168,7 +172,8 @@ class DatabaseHelper(private val context: Context) :
                         appWidgetId = c.getInt(19),
                         spanCols = c.getInt(20).coerceIn(1, 12),
                         spanRows = c.getInt(21).coerceIn(1, 16),
-                        pythonMode = c.getString(22) ?: "builtin"
+                        pythonMode = c.getString(22) ?: "builtin",
+                        keepAliveInBg = c.getInt(23) != 0
                     )
                 )
             }
@@ -200,10 +205,113 @@ class DatabaseHelper(private val context: Context) :
         put("span_cols", item.spanCols)
         put("span_rows", item.spanRows)
         put("python_mode", item.pythonMode)
+        put("keep_alive_bg", if (item.keepAliveInBg) 1 else 0)
+    }
+
+
+    fun loadItemsMetadata(): List<MenuItem> {
+        val list = mutableListOf<MenuItem>()
+        val sql = """
+            SELECT id, type, parent_id, title, icon, '' AS code, package_name, visible,
+                   adapt_theme, fullscreen, locked, badge, status_text, pos_x, pos_y,
+                   sort_order, last_opened_at, open_count, cat_settings_json,
+                   app_widget_id, span_cols, span_rows, python_mode, keep_alive_bg
+            FROM items ORDER BY sort_order ASC
+        """.trimIndent()
+        readableDatabase.rawQuery(sql, null).use { c ->
+            while (c.moveToNext()) {
+                val catRaw = c.getString(18)
+                val catSettings = if (!catRaw.isNullOrBlank()) {
+                    runCatching { json.decodeFromString<CategorySettings>(catRaw) }.getOrNull()
+                } else null
+                list.add(
+                    MenuItem(
+                        id = c.getString(0),
+                        type = c.getString(1),
+                        parentId = c.getString(2),
+                        title = c.getString(3),
+                        icon = c.getString(4),
+                        code = "",
+                        packageName = c.getString(6),
+                        visible = c.getInt(7) != 0,
+                        adaptTheme = c.getInt(8) != 0,
+                        fullscreen = c.getInt(9) != 0,
+                        locked = c.getInt(10) != 0,
+                        badge = c.getString(11),
+                        statusText = c.getString(12),
+                        posX = c.getFloat(13),
+                        posY = c.getFloat(14),
+                        sortOrder = c.getInt(15),
+                        lastOpenedAt = c.getLong(16),
+                        openCount = c.getInt(17),
+                        catSettings = catSettings,
+                        appWidgetId = c.getInt(19),
+                        spanCols = c.getInt(20).coerceIn(1, 12),
+                        spanRows = c.getInt(21).coerceIn(1, 16),
+                        pythonMode = c.getString(22) ?: "builtin",
+                        keepAliveInBg = c.getInt(23) != 0
+                    )
+                )
+            }
+        }
+        return list
+    }
+
+    fun loadItemCode(id: String): String {
+        readableDatabase.rawQuery("SELECT code FROM items WHERE id = ?", arrayOf(id)).use { c ->
+            return if (c.moveToFirst()) c.getString(0) ?: "" else ""
+        }
+    }
+
+    fun upsertMetadataOnly(item: MenuItem) {
+        val cv = ContentValues().apply {
+            put("type", item.type)
+            put("parent_id", item.parentId)
+            put("title", item.title)
+            put("icon", item.icon)
+            put("package_name", item.packageName)
+            put("visible", if (item.visible) 1 else 0)
+            put("adapt_theme", if (item.adaptTheme) 1 else 0)
+            put("fullscreen", if (item.fullscreen) 1 else 0)
+            put("locked", if (item.locked) 1 else 0)
+            put("badge", item.badge)
+            put("status_text", item.statusText)
+            put("pos_x", item.posX)
+            put("pos_y", item.posY)
+            put("sort_order", item.sortOrder)
+            put("last_opened_at", item.lastOpenedAt)
+            put("open_count", item.openCount)
+            put("cat_settings_json", item.catSettings?.let { json.encodeToString(it) })
+            put("app_widget_id", item.appWidgetId)
+            put("span_cols", item.spanCols)
+            put("span_rows", item.spanRows)
+            put("python_mode", item.pythonMode)
+            put("keep_alive_bg", if (item.keepAliveInBg) 1 else 0)
+        }
+        val rowsUpdated = writableDatabase.update("items", cv, "id = ?", arrayOf(item.id))
+        if (rowsUpdated == 0) {
+            writableDatabase.insertWithOnConflict("items", null, itemToValues(item), SQLiteDatabase.CONFLICT_REPLACE)
+        }
+    }
+
+    fun upsertMetadataBatch(items: List<MenuItem>) {
+        if (items.isEmpty()) return
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            items.forEach { upsertMetadataOnly(it) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
     }
 
     fun upsertItem(item: MenuItem) {
-        writableDatabase.insertWithOnConflict("items", null, itemToValues(item), SQLiteDatabase.CONFLICT_REPLACE)
+        if ((item.type == "block" || item.type == "python") && item.code.isEmpty()) {
+            upsertMetadataOnly(item)
+        } else {
+            writableDatabase.insertWithOnConflict("items", null, itemToValues(item), SQLiteDatabase.CONFLICT_REPLACE)
+        }
     }
 
     fun upsertItemsBatch(items: List<MenuItem>) {
@@ -212,7 +320,11 @@ class DatabaseHelper(private val context: Context) :
         db.beginTransaction()
         try {
             items.forEach { item ->
-                db.insertWithOnConflict("items", null, itemToValues(item), SQLiteDatabase.CONFLICT_REPLACE)
+                if ((item.type == "block" || item.type == "python") && item.code.isEmpty()) {
+                    upsertMetadataOnly(item)
+                } else {
+                    db.insertWithOnConflict("items", null, itemToValues(item), SQLiteDatabase.CONFLICT_REPLACE)
+                }
             }
             db.setTransactionSuccessful()
         } finally {
@@ -363,6 +475,6 @@ class DatabaseHelper(private val context: Context) :
 
     companion object {
         private const val DB_NAME = "mmenu6.db"
-        private const val DB_VERSION = 3
+        private const val DB_VERSION = 4
     }
 }

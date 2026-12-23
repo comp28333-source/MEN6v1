@@ -5,16 +5,22 @@ import android.appwidget.AppWidgetHost
 import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Looper
 import android.provider.OpenableColumns
 import android.view.View
+import android.webkit.PermissionRequest
 import android.webkit.ValueCallback
+import android.webkit.WebView
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -31,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.lifecycleScope
+import com.blik.mmenu.model.InstalledAppInfo
 import com.blik.mmenu.model.MenuItem
 import com.blik.mmenu.model.WidgetProviderItem
 import com.blik.mmenu.ui.components.ToastOverlay
@@ -42,6 +49,7 @@ import com.blik.mmenu.ui.screens.PythonConsoleOverlay
 import com.blik.mmenu.ui.screens.WorkspaceOverlay
 import com.blik.mmenu.ui.theme.DesktopWallpaperLayer
 import com.blik.mmenu.ui.theme.ProvideNeuTheme
+import com.blik.mmenu.util.BlNotificationListenerService
 import com.blik.mmenu.util.DeviceStatsUtils
 import com.blik.mmenu.util.ImageAndFileUtils
 import com.blik.mmenu.util.LauncherAppWidgetHostView
@@ -71,6 +79,13 @@ class MainActivity : FragmentActivity() {
     }
     private val widgetHostViews = mutableMapOf<Int, AppWidgetHostView>()
 
+    private val packageChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            vm.loadInstalledAppsAsync()
+            vm.loadInstalledWidgetsAsync()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         SystemBarsUtils.applyImmersiveMode(this)
@@ -88,11 +103,37 @@ class MainActivity : FragmentActivity() {
             }
         }
 
+        val pkgFilter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addDataScheme("package")
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(packageChangeReceiver, pkgFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("UnspecifiedRegisterReceiverFlag")
+            registerReceiver(packageChangeReceiver, pkgFilter)
+        }
+
         handleIncomingIntent(intent)
 
         setContent {
             BlLauncherRoot()
         }
+
+        // Фоновый прогрев одного WebView после отрисовки рабочего стола для мгновенного открытия первого блока
+        Looper.myQueue().addIdleHandler {
+            if (vm.spareWebView == null) {
+                runCatching { vm.spareWebView = WebView(this) }
+            }
+            false
+        }
+    }
+
+    override fun onDestroy() {
+        runCatching { unregisterReceiver(packageChangeReceiver) }
+        super.onDestroy()
     }
 
     override fun onStart() {
@@ -117,6 +158,29 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT) {
+            runCatching {
+                val la = getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return
+                val req = la.getPinItemRequest(intent)
+                if (req != null && req.isValid && req.requestType == LauncherApps.PinItemRequest.REQUEST_TYPE_SHORTCUT) {
+                    val sc = req.shortcutInfo
+                    if (sc != null) {
+                        val label = (sc.shortLabel ?: sc.longLabel ?: "Ярлык").toString()
+                        val webUrl = sc.intent?.dataString
+                        if (!webUrl.isNullOrBlank() && (webUrl.startsWith("http://") || webUrl.startsWith("https://"))) {
+                            val clean = webUrl.replace("\"", "&quot;")
+                            val code = """<iframe src="$clean" style="width:100vw;height:100vh;border:none;margin:-14px;"></iframe>"""
+                            vm.saveBlock(null, label, null, "", code, adaptTheme = false, fullscreen = false, pinned = false, locked = false)
+                        } else {
+                            vm.addAndroidApps(listOf(InstalledAppInfo(sc.`package`, label)), null)
+                        }
+                        req.accept()
+                    }
+                }
+            }
+            return
+        }
+
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
             vm.editingBlockId.value = null
@@ -199,6 +263,7 @@ class MainActivity : FragmentActivity() {
         val widgetsLoading by vm.widgetsLoading.collectAsState()
         val isImporting by vm.isImporting.collectAsState()
         val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
+        val unreadCounts by BlNotificationListenerService.unreadByPackage.collectAsState()
 
         val showSettings by vm.showSettingsModal.collectAsState()
         val showCatEditor by vm.showCategoryEditor.collectAsState()
@@ -237,12 +302,13 @@ class MainActivity : FragmentActivity() {
         var pickedBlockIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedAppIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedDrawerIconUrl by remember { mutableStateOf<String?>(null) }
-        var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedPyIconUrl by remember { mutableStateOf<String?>(null) }
+        var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedPyContent by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedImportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
         var pendingWebFileCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
+        var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
         var iconPickTarget by remember { mutableStateOf("block") }
         var pendingWidget by remember { mutableStateOf<Pair<Int, WidgetProviderItem>?>(null) }
 
@@ -253,16 +319,21 @@ class MainActivity : FragmentActivity() {
             SystemBarsUtils.applyScreenOrientation(this@MainActivity, settings.screenOrientation)
         }
 
+        val webPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+            val req = pendingWebPermRequest
+            pendingWebPermRequest = null
+            if (req != null) {
+                runCatching { req.grant(req.resources) }
+            }
+        }
+
         val widgetConfigLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { res ->
             val pw = pendingWidget
             pendingWidget = null
             if (pw != null) {
                 val (wId, pItem) = pw
-                if (res.resultCode == RESULT_OK) {
-                    vm.addWidgetItem(wId, pItem.label, pItem.minCols, pItem.minRows)
-                } else {
-                    runCatching { appWidgetHost.deleteAppWidgetId(wId) }
-                }
+                if (res.resultCode == RESULT_OK) vm.addWidgetItem(wId, pItem.label, pItem.minCols, pItem.minRows)
+                else runCatching { appWidgetHost.deleteAppWidgetId(wId) }
             }
         }
 
@@ -316,10 +387,10 @@ class MainActivity : FragmentActivity() {
         val wallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) {
                 scope.launch(Dispatchers.IO) {
-                    val dataUrl = ImageAndFileUtils.encodeUriToDataUrl(this@MainActivity, uri, 1280, true)
+                    val mediaUrl = ImageAndFileUtils.saveImageUriToMediaFile(this@MainActivity, uri, 1280, true)
                     withContext(Dispatchers.Main) {
-                        if (dataUrl != null) {
-                            vm.updateSettings(true) { it.copy(wallpaperImage = dataUrl, wallpaper = "custom") }
+                        if (mediaUrl != null) {
+                            vm.updateSettings(true) { it.copy(wallpaperImage = mediaUrl, wallpaper = "custom") }
                             vm.showToast("Обои установлены")
                         } else vm.showToast("Не удалось загрузить фото")
                     }
@@ -330,15 +401,15 @@ class MainActivity : FragmentActivity() {
         val iconPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) {
                 scope.launch(Dispatchers.IO) {
-                    val dataUrl = ImageAndFileUtils.encodeUriToDataUrl(this@MainActivity, uri, 192, false)
+                    val mediaUrl = ImageAndFileUtils.saveImageUriToMediaFile(this@MainActivity, uri, 192, false)
                     withContext(Dispatchers.Main) {
-                        if (dataUrl != null) {
+                        if (mediaUrl != null) {
                             when (iconPickTarget) {
-                                "category" -> pickedCatIconUrl = dataUrl
-                                "app" -> pickedAppIconUrl = dataUrl
-                                "drawer" -> pickedDrawerIconUrl = dataUrl
-                                "python" -> pickedPyIconUrl = dataUrl
-                                else -> pickedBlockIconUrl = dataUrl
+                                "category" -> pickedCatIconUrl = mediaUrl
+                                "app" -> pickedAppIconUrl = mediaUrl
+                                "drawer" -> pickedDrawerIconUrl = mediaUrl
+                                "python" -> pickedPyIconUrl = mediaUrl
+                                else -> pickedBlockIconUrl = mediaUrl
                             }
                             vm.showToast("Иконка загружена")
                         } else vm.showToast("Не удалось загрузить иконку")
@@ -490,6 +561,7 @@ class MainActivity : FragmentActivity() {
                     openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
                     passwordHash = passwordHash,
                     storageSizeLabel = storageSizeLabel,
+                    unreadCounts = unreadCounts,
                     widgetViewFactory = { item -> getOrCreateWidgetView(item, settings.desktopCols, settings.desktopRows) }
                 )
 
@@ -497,7 +569,7 @@ class MainActivity : FragmentActivity() {
                     FolderPopupOverlay(
                         vm = vm, settings = settings, eff = eff, tokens = tokens, allItems = allItems,
                         navStack = navStack, openWindowIds = remember(openWindows) { openWindows.map { it.itemId }.toSet() },
-                        originInRoot = folderOrigin, isClosing = isFolderClosing
+                        originInRoot = folderOrigin, isClosing = isFolderClosing, unreadCounts = unreadCounts
                     )
                 }
 
@@ -512,12 +584,8 @@ class MainActivity : FragmentActivity() {
                 activePythonItemId?.let { pyId ->
                     allItems.find { it.id == pyId && it.type == "python" }?.let { pyItem ->
                         PythonConsoleOverlay(
-                            vm = vm,
-                            tokens = tokens,
-                            item = pyItem,
-                            output = pythonOutput,
-                            isRunning = pythonIsRunning,
-                            waitingInput = pythonWaitingInput
+                            vm = vm, tokens = tokens, item = pyItem,
+                            output = pythonOutput, isRunning = pythonIsRunning, waitingInput = pythonWaitingInput
                         )
                     }
                 }
@@ -531,6 +599,10 @@ class MainActivity : FragmentActivity() {
                             pendingWebFileCallback?.onReceiveValue(null)
                             pendingWebFileCallback = cb
                             webFileChooserLauncher.launch(if (types.isNotEmpty()) types else arrayOf("*/*"))
+                        },
+                        onRequestWebPermissions = { req ->
+                            pendingWebPermRequest = req
+                            webPermLauncher.launch(arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO))
                         }
                     )
                 }
@@ -557,16 +629,10 @@ class MainActivity : FragmentActivity() {
 
                 if (showPythonEditor) {
                     PythonEditorDialog(
-                        vm = vm,
-                        settings = settings,
-                        tokens = tokens,
-                        allItems = allItems,
-                        editPythonId = editPythonId,
-                        defaultParentId = pythonEditorParentId,
-                        pickedIconDataUrl = pickedPyIconUrl,
-                        pickedPyContent = pickedPyContent,
-                        onClearPickedIcon = { pickedPyIconUrl = null },
-                        onClearPickedPy = { pickedPyContent = null },
+                        vm = vm, settings = settings, tokens = tokens, allItems = allItems,
+                        editPythonId = editPythonId, defaultParentId = pythonEditorParentId,
+                        pickedIconDataUrl = pickedPyIconUrl, pickedPyContent = pickedPyContent,
+                        onClearPickedIcon = { pickedPyIconUrl = null }, onClearPickedPy = { pickedPyContent = null },
                         onRequestPickPhoto = { iconPickTarget = "python"; iconPhotoPicker.launch("image/*") },
                         onRequestPickPyFile = { pyFilePicker.launch(arrayOf("text/x-python", "text/plain", "*/*")) },
                         onExportSinglePy = { title, pyCode ->

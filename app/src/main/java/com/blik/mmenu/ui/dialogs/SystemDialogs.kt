@@ -38,6 +38,7 @@ import com.blik.mmenu.ui.components.NeuActionPill
 import com.blik.mmenu.ui.theme.NeuThemeTokens
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
+import com.blik.mmenu.util.AppShortcutsUtils
 import com.blik.mmenu.util.ImageAndFileUtils
 import com.blik.mmenu.util.SecurityUtils
 import com.blik.mmenu.viewmodel.*
@@ -254,6 +255,17 @@ fun ActionSheetModal(
             ) {
                 onDismiss()
                 vm.openItem(item.id)
+            }
+
+            if (isApp && item.packageName.isNotBlank()) {
+                val ctx = LocalContext.current
+                val shortcuts = remember(item.packageName) { AppShortcutsUtils.getAppShortcuts(ctx, item.packageName) }
+                shortcuts.forEach { sc ->
+                    SheetActionBtn("⚡ ${sc.label}", tokens) {
+                        onDismiss()
+                        AppShortcutsUtils.launchShortcut(ctx, item.packageName, sc.id)
+                    }
+                }
             }
 
             if (isRunning) {

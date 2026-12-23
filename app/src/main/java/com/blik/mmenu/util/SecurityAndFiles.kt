@@ -295,15 +295,41 @@ object ImageAndFileUtils {
 
     fun decodeBase64ToImageBitmap(raw: String): ImageBitmap? {
         if (raw.isBlank()) return null
-        val key = raw.length.toString() + ":" + raw.take(40)
+        val key = raw.length.toString() + ":" + raw.take(48)
         imageCache.get(key)?.let { return it }
         return runCatching {
-            val base64Part = raw.substringAfter("base64,", raw)
-            val bytes = Base64.decode(base64Part, Base64.DEFAULT)
-            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+            val bmp = if (raw.startsWith("file://")) {
+                BitmapFactory.decodeFile(raw.removePrefix("file://"))
+            } else {
+                val base64Part = raw.substringAfter("base64,", raw)
+                val bytes = Base64.decode(base64Part, Base64.DEFAULT)
+                BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            } ?: return null
             val img = bmp.asImageBitmap()
             imageCache.put(key, img)
             img
+        }.getOrNull()
+    }
+
+    fun saveImageUriToMediaFile(context: Context, uri: Uri, maxDim: Int, useJpeg: Boolean): String? {
+        return runCatching {
+            val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
+            val ext = if (useJpeg) "jpg" else "png"
+            val outFile = java.io.File(mediaDir, "img_${System.currentTimeMillis()}.$ext")
+            context.contentResolver.openInputStream(uri)?.use { stream ->
+                val orig = BitmapFactory.decodeStream(stream) ?: return null
+                val scale = min(1f, maxDim.toFloat() / maxOf(orig.width, orig.height).toFloat())
+                val w = maxOf(1, (orig.width * scale).roundToInt())
+                val h = maxOf(1, (orig.height * scale).roundToInt())
+                val scaled = if (scale < 1f) Bitmap.createScaledBitmap(orig, w, h, true) else orig
+                outFile.outputStream().use { fos ->
+                    if (useJpeg) scaled.compress(Bitmap.CompressFormat.JPEG, 86, fos)
+                    else scaled.compress(Bitmap.CompressFormat.PNG, 95, fos)
+                }
+                if (scaled !== orig) scaled.recycle()
+                orig.recycle()
+            }
+            "file://${outFile.absolutePath}"
         }.getOrNull()
     }
 

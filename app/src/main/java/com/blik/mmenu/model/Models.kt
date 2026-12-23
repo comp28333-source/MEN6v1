@@ -1,10 +1,12 @@
 package com.blik.mmenu.model
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import kotlinx.serialization.Serializable
 
+@Immutable
 @Serializable
-data class MenuSettings(
+$cls
     val theme: String = "dark",
     val customThemeColors: Boolean = false,
     val customBgColor: String = "#181C23",
@@ -62,6 +64,9 @@ data class MenuSettings(
     val flagSecure: Boolean = false,
     val systemLauncherEnabled: Boolean = false,
     val screenOrientation: String = "auto", // "auto" | "portrait" | "landscape"
+    val doubleTapLock: Boolean = true,
+    val swipeDownNotif: Boolean = true,
+    val showAppBadges: Boolean = true
 
     // Рабочий стол и папки
     val menuStyle: String = "free",
@@ -114,6 +119,7 @@ data class MenuItem(
     val code: String = "",
     val packageName: String = "",
     val pythonMode: String = "builtin",
+    val keepAliveInBg: Boolean = false,
     val appWidgetId: Int = -1,
     val spanCols: Int = 4,
     val spanRows: Int = 2,
@@ -305,7 +311,7 @@ name = input("Как вас зовут? ")
 print(f"Привет, {name}! sqrt(144) = {math.sqrt(144)}")
 """
 
-    const val TERMUX_HTTP_RUNNER_CMD = """python3 -c "import http.server,json,subprocess;exec('class H(http.server.BaseHTTPRequestHandler):\n def do_POST(s):\n  d=json.loads(s.rfile.read(int(s.headers[\"Content-Length\"])));p=subprocess.run([\"python3\",\"-c\",d[\"code\"]],capture_output=True,text=True);s.send_response(200);s.end_headers();s.wfile.write(json.dumps({\"out\":p.stdout+p.stderr}).encode())\nhttp.server.HTTPServer((\"127.0.0.1\",8765),H).serve_forever()')" """
+    const val TERMUX_HTTP_RUNNER_CMD = """python3 -c "import http.server,socketserver,json,io,contextlib,traceback;exec('class H(http.server.BaseHTTPRequestHandler):\n def do_POST(s):\n  d=json.loads(s.rfile.read(int(s.headers[\"Content-Length\"])));buf=io.StringIO()\n  try:\n   with contextlib.redirect_stdout(buf),contextlib.redirect_stderr(buf):exec(compile(d[\"code\"],\"<termux>\",\"exec\"),{\"__name__\":\"__main__\"})\n  except BaseException:buf.write(traceback.format_exc())\n  s.send_response(200);s.end_headers();s.wfile.write(json.dumps({\"out\":buf.getvalue()}).encode())\n def log_message(s,*a):pass\nsocketserver.ThreadingTCPServer((\"127.0.0.1\",8765),H).serve_forever()')" """
 
     const val BLOCK_TEMPLATE = """<div class="card" style="display:flex; flex-direction:column; gap:12px;">
   <h2 style="margin:0;">Мой блок</h2>

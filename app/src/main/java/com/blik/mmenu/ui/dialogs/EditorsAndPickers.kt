@@ -165,6 +165,13 @@ fun CategoryEditorDialog(
 
     var showSvgPicker by remember { mutableStateOf(false) }
 
+    LaunchedEffect(editPythonId) {
+        if (editPythonId != null) {
+            val loadedCode = withContext(Dispatchers.IO) { vm.db.loadItemCode(editPythonId) }
+            if (code.isEmpty() && loadedCode.isNotEmpty()) code = loadedCode
+        }
+    }
+
     LaunchedEffect(pickedIconDataUrl) {
         if (!pickedIconDataUrl.isNullOrBlank()) {
             iconValue = pickedIconDataUrl
@@ -212,6 +219,7 @@ fun CategoryEditorDialog(
             }
 
             NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
+            NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             NeuSectionLabel("НАСТРОЙКИ ОКНА ЭТОЙ КАТЕГОРИИ", tokens)
@@ -357,6 +365,7 @@ fun BlockEditorDialog(
     var fullscreen by remember(editBlockId) { mutableStateOf(existing?.fullscreen ?: false) }
     var pinned by remember(editBlockId) { mutableStateOf(existing != null && settings.pinnedIds.contains(existing.id)) }
     var locked by remember(editBlockId) { mutableStateOf(existing?.locked ?: false) }
+    var keepAliveInBg by remember(editBlockId) { mutableStateOf(existing?.keepAliveInBg ?: false) }
 
     var hasSavedData by remember(editBlockId) { mutableStateOf(false) }
     var showSvgPicker by remember { mutableStateOf(false) }
@@ -365,6 +374,8 @@ fun BlockEditorDialog(
 
     LaunchedEffect(editBlockId) {
         if (editBlockId != null) {
+            val loadedCode = withContext(Dispatchers.IO) { vm.db.loadItemCode(editBlockId) }
+            if (code.isEmpty() && loadedCode.isNotEmpty()) code = loadedCode
             hasSavedData = withContext(Dispatchers.IO) { vm.db.hasBlockData(editBlockId) }
         }
     }
@@ -477,6 +488,7 @@ fun BlockEditorDialog(
             NeuCheckRow("ПРИМЕНЯТЬ ТЕМУ И СТИЛЬ МЕНЮ ВНУТРИ БЛОКА", adaptTheme, tokens) { adaptTheme = it }
             NeuCheckRow("ПОЛНОЭКРАННЫЙ РЕЖИМ (СКРЫТЬ ПАНЕЛЬ)", fullscreen, tokens) { fullscreen = it }
             NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
+            NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             if (existing != null && hasSavedData) {
@@ -511,7 +523,7 @@ fun BlockEditorDialog(
                         vm.showToast("Вставьте код блока")
                         return@NeuActionPill
                     }
-                    vm.saveBlock(existing?.id, title, parentId, iconValue, code, adaptTheme, fullscreen, pinned, locked)
+                    vm.saveBlock(existing?.id, title, parentId, iconValue, code, adaptTheme, fullscreen, pinned, locked, keepAliveInBg)
                     vm.showBlockEditor.value = false
                 }
                 NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f)) {
@@ -725,6 +737,13 @@ fun AppItemEditorDialog(
     var locked by remember(editAppId) { mutableStateOf(existing.locked) }
     var showSvgPicker by remember { mutableStateOf(false) }
 
+    LaunchedEffect(editPythonId) {
+        if (editPythonId != null) {
+            val loadedCode = withContext(Dispatchers.IO) { vm.db.loadItemCode(editPythonId) }
+            if (code.isEmpty() && loadedCode.isNotEmpty()) code = loadedCode
+        }
+    }
+
     LaunchedEffect(pickedIconDataUrl) {
         if (!pickedIconDataUrl.isNullOrBlank()) {
             iconValue = pickedIconDataUrl
@@ -765,6 +784,7 @@ fun AppItemEditorDialog(
             }
 
             NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
+            NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -899,6 +919,13 @@ fun PythonEditorDialog(
     var locked by remember(editPythonId) { mutableStateOf(existing?.locked ?: false) }
     var showSvgPicker by remember { mutableStateOf(false) }
 
+    LaunchedEffect(editPythonId) {
+        if (editPythonId != null) {
+            val loadedCode = withContext(Dispatchers.IO) { vm.db.loadItemCode(editPythonId) }
+            if (code.isEmpty() && loadedCode.isNotEmpty()) code = loadedCode
+        }
+    }
+
     LaunchedEffect(pickedIconDataUrl) {
         if (!pickedIconDataUrl.isNullOrBlank()) {
             iconValue = pickedIconDataUrl
@@ -995,6 +1022,7 @@ fun PythonEditorDialog(
             }
 
             NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
+            NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             if (existing != null) {

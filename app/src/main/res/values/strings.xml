@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">blLauncher</string>
+    <string name="accessibility_desc">Жесты blLauncher: блокировка экрана двойным тапом и открытие шторки уведомлений свайпом вниз</string>
 </resources>

@@ -123,7 +123,7 @@ fun MenuItemIconBox(
 
     Box(modifier = modifier.size(size), contentAlignment = Alignment.Center) {
         when {
-            trimmed.startsWith("data:image/") -> {
+            trimmed.startsWith("data:image/") || trimmed.startsWith("file://") -> {
                 val bmp by produceState<ImageBitmap?>(initialValue = null, trimmed) {
                     value = withContext(Dispatchers.IO) { ImageAndFileUtils.decodeBase64ToImageBitmap(trimmed) }
                 }

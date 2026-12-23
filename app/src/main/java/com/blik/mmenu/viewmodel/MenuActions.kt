@@ -349,7 +349,8 @@ fun MenuViewModel.saveBlock(
     adaptTheme: Boolean,
     fullscreen: Boolean,
     pinned: Boolean,
-    locked: Boolean
+    locked: Boolean,
+    keepAliveInBg: Boolean = false
 ) {
     val cleanTitle = title.trim().ifBlank { "НОВЫЙ БЛОК" }
     val all = _items.value.toMutableList()
@@ -371,7 +372,8 @@ fun MenuViewModel.saveBlock(
             code = code,
             adaptTheme = adaptTheme,
             fullscreen = fullscreen,
-            locked = locked
+            locked = locked,
+            keepAliveInBg = keepAliveInBg
         )
         val idx = all.indexOfFirst { it.id == editId }
         if (idx >= 0) all[idx] = savedItem else all.add(savedItem)
@@ -391,6 +393,7 @@ fun MenuViewModel.saveBlock(
             adaptTheme = adaptTheme,
             fullscreen = fullscreen,
             locked = locked,
+            keepAliveInBg = keepAliveInBg,
             posX = px,
             posY = py,
             sortOrder = nextSort
@@ -457,7 +460,8 @@ private fun findFreeDesktopSlotForBatch(list: List<MenuItem>, parentId: String?)
 }
 
 fun MenuViewModel.duplicateBlock(itemId: String) {
-    val orig = _items.value.find { it.id == itemId && it.type == "block" } ?: return
+    val origMeta = _items.value.find { it.id == itemId && it.type == "block" } ?: return
+    val orig = origMeta.copy(code = origMeta.code.ifEmpty { db.loadItemCode(origMeta.id) })
     val (px, py) = findFreeDesktopSlot(orig.parentId)
     val copy = orig.copy(
         id = "blk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
@@ -669,7 +673,7 @@ suspend fun MenuViewModel.buildFullBackupJson(): String = withContext(Dispatcher
     flushAllOpenBlocks()
     val payload = BackupPayload(
         settings = _settings.value,
-        items = _items.value,
+        items = db.loadAllItems(),
         blockData = db.loadAllBlockData(),
         sharedData = _sharedData.value,
         passwordHash = _passwordHash.value
@@ -678,7 +682,8 @@ suspend fun MenuViewModel.buildFullBackupJson(): String = withContext(Dispatcher
 }
 
 suspend fun MenuViewModel.buildSingleBlockJson(itemId: String): String? = withContext(Dispatchers.IO) {
-    val item = _items.value.find { it.id == itemId && it.type == "block" } ?: return@withContext null
+    val meta = _items.value.find { it.id == itemId && (it.type == "block" || it.type == "python") } ?: return@withContext null
+    val item = meta.copy(code = meta.code.ifEmpty { db.loadItemCode(meta.id) })
     val rawData = db.loadBlockDataJson(item.id)
     val payload = db.parseBlockDataCompat(rawData)
     db.json.encodeToString(SingleBlockExport(item = item, blockData = payload))
@@ -770,7 +775,7 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
             withContext(Dispatchers.Main) {
                 closeAllBlockWindows()
                 if (settingsEl != null) _settings.value = settingsEl
-                _items.value = normalized
+                _items.value = normalized.map { it.copy(code = "") }
                 _sharedData.value = sharedMap
                 _passwordHash.value = pwd
                 _navStack.value = emptyList()
@@ -795,7 +800,8 @@ fun MenuViewModel.saveAndroidAppItem(
     parentId: String?,
     icon: String,
     pinned: Boolean,
-    locked: Boolean
+    locked: Boolean,
+    keepAliveInBg: Boolean = false
 ) {
     val existing = _items.value.find { it.id == itemId && it.type == "app" } ?: return
     if (locked && _passwordHash.value.isBlank()) {
@@ -907,7 +913,8 @@ fun MenuViewModel.savePythonBlock(
     code: String,
     pythonMode: String,
     pinned: Boolean,
-    locked: Boolean
+    locked: Boolean,
+    keepAliveInBg: Boolean = false
 ) {
     val cleanTitle = title.trim().ifBlank { "PYTHON СКРИПТ" }
     val all = _items.value.toMutableList()

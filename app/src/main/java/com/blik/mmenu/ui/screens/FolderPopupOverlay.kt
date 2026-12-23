@@ -62,7 +62,8 @@ fun FolderPopupOverlay(
     navStack: List<String>,
     openWindowIds: Set<String>,
     originInRoot: Offset?,
-    isClosing: Boolean
+    isClosing: Boolean,
+    unreadCounts: Map<String, Int> = emptyMap()
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -328,7 +329,12 @@ fun FolderPopupOverlay(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         DesktopTileContent(
-                                            item = item,
+                                            item = run {
+                                                val eb = item.badge.ifBlank {
+                                                    if (settings.showAppBadges && item.type == "app") (unreadCounts[item.packageName]?.takeIf { it > 0 }?.toString() ?: "") else ""
+                                                }
+                                                if (eb != item.badge) item.copy(badge = eb) else item
+                                            },
                                             iconSize = eff.iconSize.dp,
                                             tokens = tokens,
                                             isRunning = openWindowIds.contains(item.id),

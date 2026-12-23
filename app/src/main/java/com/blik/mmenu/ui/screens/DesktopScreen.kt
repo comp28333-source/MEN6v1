@@ -57,6 +57,7 @@ import com.blik.mmenu.ui.dialogs.NeuModalDialog
 import com.blik.mmenu.ui.theme.NeuThemeTokens
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
+import com.blik.mmenu.util.BlAccessibilityService
 import com.blik.mmenu.util.DeviceStatsUtils
 import com.blik.mmenu.viewmodel.*
 import kotlinx.coroutines.delay
@@ -76,6 +77,7 @@ fun DesktopScreen(
     openWindowIds: Set<String>,
     passwordHash: String,
     storageSizeLabel: String,
+    unreadCounts: Map<String, Int> = emptyMap(),
     widgetViewFactory: (MenuItem) -> View?
 ) {
     val context = LocalContext.current
@@ -114,14 +116,17 @@ fun DesktopScreen(
                         accum = 0f
                     },
                     onVerticalDrag = { _, dragAmount ->
+                        accum += dragAmount
                         if (startedAtBottom) {
-                            accum += dragAmount
                             if (accum < -swipeThresholdPx) {
                                 startedAtBottom = false
                                 accum = 0f
                                 if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
                                 vm.showAppDrawer.value = true
                             }
+                        } else if (settings.swipeDownNotif && accum > swipeThresholdPx * 1.25f) {
+                            accum = 0f
+                            BlAccessibilityService.expandNotificationPanel(context)
                         }
                     },
                     onDragEnd = { startedAtBottom = false; accum = 0f },
@@ -191,6 +196,15 @@ fun DesktopScreen(
                             indication = null,
                             interactionSource = remember { MutableInteractionSource() },
                             onClick = { if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null },
+                            onDoubleClick = {
+                                if (settings.doubleTapLock && activeWidgetEditId == null) {
+                                    val svc = BlAccessibilityService.instance
+                                    if (svc == null || !svc.lockNow()) {
+                                        vm.showToast("Включите спец. возможности для блокировки экрана")
+                                        BlAccessibilityService.openSettings(context)
+                                    }
+                                }
+                            },
                             onLongClick = {
                                 if (activeWidgetEditId != null) {
                                     vm.activeWidgetEditId.value = null
@@ -220,6 +234,7 @@ fun DesktopScreen(
                                 tokens = tokens,
                                 openWindowIds = openWindowIds,
                                 isLockedFn = { vm.isItemLocked(it) },
+                                unreadCounts = unreadCounts,
                                 onItemClick = { item, origin -> vm.openItem(item.id, origin) },
                                 onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
                             )
@@ -231,6 +246,7 @@ fun DesktopScreen(
                                 tokens = tokens,
                                 openWindowIds = openWindowIds,
                                 isLockedFn = { vm.isItemLocked(it) },
+                                unreadCounts = unreadCounts,
                                 onItemClick = { item, origin -> vm.openItem(item.id, origin) },
                                 onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
                             )
@@ -244,6 +260,7 @@ fun DesktopScreen(
                                 draggingItemId = draggingItemId,
                                 activeWidgetEditId = activeWidgetEditId,
                                 isLockedFn = { vm.isItemLocked(it) },
+                                unreadCounts = unreadCounts,
                                 widgetViewFactory = widgetViewFactory,
                                 onDraggingChange = { draggingItemId = it },
                                 onItemClick = { item, origin -> vm.openItem(item.id, origin) },
@@ -338,6 +355,7 @@ private fun FreeLauncherCanvas(
     draggingItemId: String?,
     activeWidgetEditId: String?,
     isLockedFn: (MenuItem) -> Boolean,
+    unreadCounts: Map<String, Int> = emptyMap(),
     widgetViewFactory: (MenuItem) -> View?,
     onDraggingChange: (String?) -> Unit,
     onItemClick: (MenuItem, Offset?) -> Unit,
@@ -654,8 +672,11 @@ private fun FreeLauncherCanvas(
                             },
                         contentAlignment = Alignment.Center
                     ) {
+                        val effectiveBadge = item.badge.ifBlank {
+                            if (settings.showAppBadges && item.type == "app") (unreadCounts[item.packageName]?.takeIf { it > 0 }?.toString() ?: "") else ""
+                        }
                         DesktopTileContent(
-                            item = item,
+                            item = if (effectiveBadge != item.badge) item.copy(badge = effectiveBadge) else item,
                             iconSize = fittedIconDp,
                             tokens = tokens,
                             isRunning = openWindowIds.contains(item.id),
@@ -700,6 +721,7 @@ fun DesktopGridView(
     tokens: NeuThemeTokens,
     openWindowIds: Set<String>,
     isLockedFn: (MenuItem) -> Boolean,
+    unreadCounts: Map<String, Int> = emptyMap(),
     onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongClick: (MenuItem) -> Unit
 ) {
@@ -721,7 +743,10 @@ fun DesktopGridView(
                     .combinedClickable(onClick = { onItemClick(item, center) }, onLongClick = { onItemLongClick(item) }),
                 contentAlignment = Alignment.Center
             ) {
-                DesktopTileContent(item, eff.iconSize.dp, tokens, openWindowIds.contains(item.id), isLockedFn(item), false)
+                val eb = item.badge.ifBlank {
+                    if (eff.base.showAppBadges && item.type == "app") (unreadCounts[item.packageName]?.takeIf { it > 0 }?.toString() ?: "") else ""
+                }
+                DesktopTileContent(if (eb != item.badge) item.copy(badge = eb) else item, eff.iconSize.dp, tokens, openWindowIds.contains(item.id), isLockedFn(item), false)
             }
         }
     }
@@ -735,6 +760,7 @@ fun DesktopListView(
     tokens: NeuThemeTokens,
     openWindowIds: Set<String>,
     isLockedFn: (MenuItem) -> Boolean,
+    unreadCounts: Map<String, Int> = emptyMap(),
     onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongClick: (MenuItem) -> Unit
 ) {

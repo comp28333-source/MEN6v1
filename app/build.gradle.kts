@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -5,6 +7,16 @@ plugins {
     id("org.jetbrains.kotlin.plugin.serialization")
     id("com.chaquo.python")
 }
+
+val verProps = Properties().apply {
+    val f = rootProject.file("version.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+val vMajor = (verProps.getProperty("VERSION_MAJOR") ?: "1").toInt()
+val vMinor = (verProps.getProperty("VERSION_MINOR") ?: "1").toInt()
+val vPatch = (verProps.getProperty("VERSION_PATCH") ?: "0").toInt()
+val computedVersionCode = vMajor * 10000 + vMinor * 100 + vPatch
+val computedVersionName = "$vMajor.$vMinor.$vPatch"
 
 android {
     namespace = "com.blik.mmenu"
@@ -14,9 +26,9 @@ android {
         applicationId = "com.blik.mmenu"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "6.1.0"
-        base.archivesName.set("blLauncher")
+        versionCode = computedVersionCode
+        versionName = computedVersionName
+        base.archivesName.set("blLauncher-v$computedVersionName")
         vectorDrawables {
             useSupportLibrary = true
         }
@@ -25,10 +37,23 @@ android {
         }
     }
 
+    signingConfigs {
+        create("blPermanent") {
+            val ks = file("blLauncher.jks")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "bllauncher2026"
+                keyAlias = "bllauncher"
+                keyPassword = "bllauncher2026"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.getByName("blPermanent")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -36,6 +61,7 @@ android {
         }
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("blPermanent")
         }
     }
 

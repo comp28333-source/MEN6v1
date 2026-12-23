@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -38,6 +40,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
+@Immutable
 data class NeuThemeTokens(
     val isDark: Boolean,
     val bg: Color,
@@ -396,52 +399,61 @@ fun Modifier.neuRaised(
     }
 
     return this
-        .drawBehind {
+        .drawWithCache {
             val radiusPx = cornerRadius.toPx()
             val depthPx = tokens.shadowDepthDp.toPx() * depthScale
             val blurPx = max(2f, depthPx * 2.1f)
 
-            drawIntoCanvas { canvas ->
-                val nc = canvas.nativeCanvas
+            val brutalPaint = if (style == "brutal" && surfAlpha > 0.05f) {
+                android.graphics.Paint().apply { isAntiAlias = true; color = Color(0xFF111111).toArgb() }
+            } else null
+            val brutalOff = max(3f, depthPx * 0.85f)
 
-                if (style == "brutal" && surfAlpha > 0.05f) {
-                    val off = max(3f, depthPx * 0.85f)
-                    val bp = android.graphics.Paint().apply {
-                        isAntiAlias = true
-                        color = Color(0xFF111111).toArgb()
-                    }
-                    nc.drawRoundRect(off, off, size.width + off, size.height + off, radiusPx, radiusPx, bp)
-                } else {
-                    if (style == "neu" && depthPx > 0.5f && surfAlpha > 0.05f && tokens.lightShadow.alpha > 0.01f) {
-                        val lp = android.graphics.Paint().apply {
-                            isAntiAlias = true
-                            color = tokens.lightShadow.copy(alpha = tokens.lightShadow.alpha * surfAlpha).toArgb()
-                            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                        }
-                        val offset = -depthPx * 0.72f
-                        nc.drawRoundRect(offset, offset, size.width + offset, size.height + offset, radiusPx, radiusPx, lp)
-                    }
-
-                    if (depthPx > 0.5f && surfAlpha > 0.05f && tokens.darkShadow.alpha > 0.01f) {
-                        val dpPaint = android.graphics.Paint().apply {
-                            isAntiAlias = true
-                            color = tokens.darkShadow.copy(alpha = tokens.darkShadow.alpha * surfAlpha).toArgb()
-                            maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
-                        }
-                        val offsetX = if (style == "neu") depthPx * 0.82f else 0f
-                        val offsetY = depthPx * (if (style == "3d") 1.05f else 0.85f)
-                        nc.drawRoundRect(offsetX, offsetY, size.width + offsetX, size.height + offsetY, radiusPx, radiusPx, dpPaint)
-                    }
+            val lightPaint = if (style == "neu" && depthPx > 0.5f && surfAlpha > 0.05f && tokens.lightShadow.alpha > 0.01f) {
+                android.graphics.Paint().apply {
+                    isAntiAlias = true
+                    color = tokens.lightShadow.copy(alpha = tokens.lightShadow.alpha * surfAlpha).toArgb()
+                    maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
                 }
+            } else null
 
-                if (tokens.neonColor != null && tokens.neonGlowAlpha > 0.01f) {
-                    val glowBlur = max(4f, 12f * density * tokens.neonBlurMultiplier)
-                    val np = android.graphics.Paint().apply {
-                        isAntiAlias = true
-                        color = tokens.neonColor.copy(alpha = tokens.neonGlowAlpha * 0.7f).toArgb()
-                        maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
+            val darkPaint = if (style != "brutal" && depthPx > 0.5f && surfAlpha > 0.05f && tokens.darkShadow.alpha > 0.01f) {
+                android.graphics.Paint().apply {
+                    isAntiAlias = true
+                    color = tokens.darkShadow.copy(alpha = tokens.darkShadow.alpha * surfAlpha).toArgb()
+                    maskFilter = BlurMaskFilter(blurPx, BlurMaskFilter.Blur.NORMAL)
+                }
+            } else null
+
+            val neonPaint = if (tokens.neonColor != null && tokens.neonGlowAlpha > 0.01f) {
+                val glowBlur = max(4f, 12f * density * tokens.neonBlurMultiplier)
+                android.graphics.Paint().apply {
+                    isAntiAlias = true
+                    color = tokens.neonColor.copy(alpha = tokens.neonGlowAlpha * 0.7f).toArgb()
+                    maskFilter = BlurMaskFilter(glowBlur, BlurMaskFilter.Blur.NORMAL)
+                }
+            } else null
+
+            val darkOffX = if (style == "neu") depthPx * 0.82f else 0f
+            val darkOffY = depthPx * (if (style == "3d") 1.05f else 0.85f)
+            val lightOff = -depthPx * 0.72f
+
+            onDrawBehind {
+                drawIntoCanvas { canvas ->
+                    val nc = canvas.nativeCanvas
+                    if (brutalPaint != null) {
+                        nc.drawRoundRect(brutalOff, brutalOff, size.width + brutalOff, size.height + brutalOff, radiusPx, radiusPx, brutalPaint)
+                    } else {
+                        if (lightPaint != null) {
+                            nc.drawRoundRect(lightOff, lightOff, size.width + lightOff, size.height + lightOff, radiusPx, radiusPx, lightPaint)
+                        }
+                        if (darkPaint != null) {
+                            nc.drawRoundRect(darkOffX, darkOffY, size.width + darkOffX, size.height + darkOffY, radiusPx, radiusPx, darkPaint)
+                        }
                     }
-                    nc.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, np)
+                    if (neonPaint != null) {
+                        nc.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, neonPaint)
+                    }
                 }
             }
         }

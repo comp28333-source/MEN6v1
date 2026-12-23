@@ -18,6 +18,7 @@ import com.blik.mmenu.ui.theme.NeuThemeTokens
 import com.blik.mmenu.ui.theme.resolveThemeTokens
 import com.blik.mmenu.util.AppLauncherUtils
 import com.blik.mmenu.util.ImageAndFileUtils
+import com.blik.mmenu.util.HardwareBridgeUtils
 import com.blik.mmenu.util.PythonRunner
 import java.util.concurrent.LinkedBlockingQueue
 import com.blik.mmenu.util.SecurityUtils
@@ -138,6 +139,9 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     // Live WebView pool (kept alive across background switches and Split View)
     val webViewPool = mutableMapOf<String, WebView>()
+    @Volatile
+    var spareWebView: WebView? = null
+    private var pythonPrewarmed = false
     val webViewBridgeCallbacks = mutableMapOf<String, () -> Unit>()
 
     private var toastJob: Job? = null
@@ -160,7 +164,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     init {
         viewModelScope.launch(Dispatchers.IO) {
             val loadedSettings = db.loadSettings()
-            val loadedItems = normalizeItems(db.loadAllItems())
+            val loadedItems = normalizeItems(db.loadItemsMetadata())
             val loadedPwd = db.loadPasswordHash()
             val loadedShared = db.loadSharedData()
 
@@ -190,6 +194,14 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
                 val apps = AppLauncherUtils.loadInstalledApps(getApplication())
                 _installedApps.value = apps
                 apps.take(120).forEach { AppLauncherUtils.getAppIconBitmap(getApplication(), it.packageName) }
+                if (!pythonPrewarmed && finalItems.any { it.type == "python" && it.pythonMode == "builtin" }) {
+                    pythonPrewarmed = true
+                    runCatching {
+                        if (!com.chaquo.python.Python.isStarted()) {
+                            com.chaquo.python.Python.start(com.chaquo.python.android.AndroidPlatform(getApplication()))
+                        }
+                    }
+                }
             }
         }
     }
@@ -497,7 +509,9 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
 
     fun launchPythonBlock(itemId: String) {
-        val item = _items.value.find { it.id == itemId && it.type == "python" } ?: return
+        val meta = _items.value.find { it.id == itemId && it.type == "python" } ?: return
+        val fullCode = meta.code.ifEmpty { db.loadItemCode(meta.id) }
+        val item = meta.copy(code = fullCode)
         requestVaultUnlock(item) {
             recordItemOpen(item.id)
             when (item.pythonMode) {
@@ -589,11 +603,29 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         }
         _activeWindowId.value = itemId
         _isWorkspaceOpen.value = true
+        webViewPool.forEach { (id, wv) ->
+            if (id == itemId || (_splitMode.value && id == _splitSecondId.value)) {
+                wv.onResume()
+            } else {
+                val keepAlive = _items.value.find { it.id == id }?.keepAliveInBg == true
+                if (!keepAlive) wv.onPause()
+            }
+        }
     }
 
     fun minimizeWorkspace() {
         flushAllOpenBlocks()
         _isWorkspaceOpen.value = false
+        webViewPool.forEach { (id, wv) ->
+            val keepAlive = _items.value.find { it.id == id }?.keepAliveInBg == true
+            if (!keepAlive) wv.onPause()
+        }
+    }
+
+    fun takeSpareWebView(): WebView? {
+        val wv = spareWebView
+        spareWebView = null
+        return wv
     }
 
     fun toggleSplitView(fromSwitcher: Boolean = false) {
@@ -705,6 +737,8 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     override fun onCleared() {
         super.onCleared()
+        spareWebView?.destroy()
+        spareWebView = null
         webViewPool.values.forEach { it.destroy() }
         webViewPool.clear()
     }

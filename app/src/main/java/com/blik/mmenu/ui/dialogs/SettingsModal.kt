@@ -44,6 +44,12 @@ import com.blik.mmenu.ui.theme.hslToRgb
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
 import com.blik.mmenu.ui.theme.parseHexColor
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import com.blik.mmenu.BuildConfig
+import com.blik.mmenu.util.BlAccessibilityService
+import com.blik.mmenu.util.BlNotificationListenerService
 import com.blik.mmenu.util.SystemBarsUtils
 import com.blik.mmenu.viewmodel.*
 import kotlin.math.roundToInt
@@ -266,7 +272,7 @@ fun SettingsModal(
         }
     }
 
-    NeuModalDialog(title = "НАСТРОЙКИ BLLAUNCHER", tokens = tokens, onDismiss = { vm.showSettingsModal.value = false }) {
+    NeuModalDialog(title = "НАСТРОЙКИ v${BuildConfig.VERSION_NAME}", tokens = tokens, onDismiss = { vm.showSettingsModal.value = false }) {
         Row(modifier = Modifier.fillMaxWidth().border(1.dp, tokens.borderColor)) {
             listOf("Общие", "Пункты меню").forEachIndexed { idx, label ->
                 val active = activeTab == idx
@@ -342,6 +348,35 @@ private fun GeneralSettingsTab(
         }
 
         // ЗАЩИТА И ЛАУНЧЕР
+        NeuSectionLabel("АНДРОИД-СЕРВИСЫ И ЖЕСТЫ (v${BuildConfig.VERSION_NAME})", tokens)
+        val accOn = remember(vm.showSettingsModal.value) { BlAccessibilityService.isEnabled(context) }
+        val notifOn = remember(vm.showSettingsModal.value) { BlNotificationListenerService.isEnabled(context) }
+        val overlayOn = remember(vm.showSettingsModal.value) { Settings.canDrawOverlays(context) }
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            NeuCheckRow("Двойной тап по пустому месту → блокировка экрана", settings.doubleTapLock, tokens) { v ->
+                vm.updateSettings(true) { it.copy(doubleTapLock = v) }
+            }
+            NeuCheckRow("Свайп вниз по столу → шторка уведомлений Android", settings.swipeDownNotif, tokens) { v ->
+                vm.updateSettings(true) { it.copy(swipeDownNotif = v) }
+            }
+            NeuCheckRow("Счётчики уведомлений на иконках приложений", settings.showAppBadges, tokens) { v ->
+                vm.updateSettings(true) { it.copy(showAppBadges = v) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill(if (accOn) "♿ Жесты ✓" else "♿ Вкл. жесты", tokens, modifier = Modifier.weight(1f)) {
+                    BlAccessibilityService.openSettings(context)
+                }
+                NeuActionPill(if (notifOn) "🔔 Бейджи ✓" else "🔔 Вкл. бейджи", tokens, modifier = Modifier.weight(1f)) {
+                    BlNotificationListenerService.openSettings(context)
+                }
+            }
+            NeuActionPill(if (overlayOn) "⧉ Плавающие окна ✓" else "⧉ Разрешить мини-окна поверх", tokens, modifier = Modifier.fillMaxWidth()) {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+
         NeuSectionLabel("ЗАЩИТА И СИСТЕМНЫЙ ЛАУНЧЕР", tokens)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             NeuActionPill("🔒 Пароль / PIN / Биометрия", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
