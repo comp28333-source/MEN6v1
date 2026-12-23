@@ -165,13 +165,6 @@ fun CategoryEditorDialog(
 
     var showSvgPicker by remember { mutableStateOf(false) }
 
-    LaunchedEffect(editPythonId) {
-        if (editPythonId != null) {
-            val loadedCode = withContext(Dispatchers.IO) { vm.db.loadItemCode(editPythonId) }
-            if (code.isEmpty() && loadedCode.isNotEmpty()) code = loadedCode
-        }
-    }
-
     LaunchedEffect(pickedIconDataUrl) {
         if (!pickedIconDataUrl.isNullOrBlank()) {
             iconValue = pickedIconDataUrl
@@ -735,13 +728,6 @@ fun AppItemEditorDialog(
     var pinned by remember(editAppId) { mutableStateOf(settings.pinnedIds.contains(existing.id)) }
     var locked by remember(editAppId) { mutableStateOf(existing.locked) }
     var showSvgPicker by remember { mutableStateOf(false) }
-
-    LaunchedEffect(editPythonId) {
-        if (editPythonId != null) {
-            val loadedCode = withContext(Dispatchers.IO) { vm.db.loadItemCode(editPythonId) }
-            if (code.isEmpty() && loadedCode.isNotEmpty()) code = loadedCode
-        }
-    }
 
     LaunchedEffect(pickedIconDataUrl) {
         if (!pickedIconDataUrl.isNullOrBlank()) {
