@@ -969,3 +969,139 @@ fun MenuViewModel.savePythonBlock(
         refreshStorageStats()
     }
 }
+
+fun MenuViewModel.addAndroidAppAt(app: com.blik.mmenu.model.InstalledAppInfo, normX: Float, normY: Float) {
+    val cols = _settings.value.desktopCols.coerceIn(2, 12)
+    val rows = _settings.value.desktopRows.coerceIn(3, 16)
+    val stepX = 1f / cols
+    val stepY = 1f / rows
+    var c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
+    var r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
+
+    val occupied = buildOccupiedCellSet(_items.value, cols, rows)
+    if (occupied.contains(c to r)) {
+        val free = findNearestFreeCell(c, r, cols, rows, occupied)
+        c = free.first
+        r = free.second
+    }
+
+    val item = MenuItem(
+        id = "app_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+        type = "app",
+        parentId = null,
+        title = app.label,
+        packageName = app.packageName,
+        visible = true,
+        posX = c * stepX,
+        posY = r * stepY,
+        sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
+    )
+    _items.value = _items.value + item
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(item)
+        refreshStorageStats()
+    }
+    showToast("Добавлено на стол: ${app.label}")
+}
+
+fun MenuViewModel.onNewAppInstalled(packageName: String) {
+    loadInstalledAppsAsync()
+    if (!_settings.value.autoAddNewApps) return
+    val ctx = getApplication<android.app.Application>()
+    if (packageName == ctx.packageName) return
+    if (_items.value.any { it.type == "app" && it.packageName == packageName }) return
+
+    viewModelScope.launch(Dispatchers.IO) {
+        val pm = ctx.packageManager
+        if (pm.getLaunchIntentForPackage(packageName) == null) return@launch
+        val label = runCatching {
+            val ai = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(ai).toString().trim()
+        }.getOrDefault("").ifBlank { packageName }
+        withContext(Dispatchers.Main) {
+            if (_items.value.none { it.type == "app" && it.packageName == packageName }) {
+                addAndroidApps(listOf(com.blik.mmenu.model.InstalledAppInfo(packageName, label)), null)
+            }
+        }
+    }
+}
+
+fun MenuViewModel.onAppUninstalled(packageName: String) {
+    loadInstalledAppsAsync()
+    val toRemove = _items.value.filter { it.type == "app" && it.packageName == packageName }.map { it.id }.toSet()
+    if (toRemove.isEmpty()) return
+    _items.value = _items.value.filterNot { toRemove.contains(it.id) }
+    updateSettings(true) { s -> s.copy(pinnedIds = s.pinnedIds.filterNot { toRemove.contains(it) }) }
+    viewModelScope.launch(Dispatchers.IO) {
+        db.deleteItems(toRemove)
+        refreshStorageStats()
+    }
+}
+
+fun MenuViewModel.addAndroidAppAt(app: com.blik.mmenu.model.InstalledAppInfo, normX: Float, normY: Float) {
+    val cols = _settings.value.desktopCols.coerceIn(2, 12)
+    val rows = _settings.value.desktopRows.coerceIn(3, 16)
+    val stepX = 1f / cols
+    val stepY = 1f / rows
+    var c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
+    var r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
+
+    val occupied = buildOccupiedCellSet(_items.value, cols, rows)
+    if (occupied.contains(c to r)) {
+        val free = findNearestFreeCell(c, r, cols, rows, occupied)
+        c = free.first
+        r = free.second
+    }
+
+    val item = MenuItem(
+        id = "app_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+        type = "app",
+        parentId = null,
+        title = app.label,
+        packageName = app.packageName,
+        visible = true,
+        posX = c * stepX,
+        posY = r * stepY,
+        sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
+    )
+    _items.value = _items.value + item
+    viewModelScope.launch(Dispatchers.IO) {
+        db.upsertItem(item)
+        refreshStorageStats()
+    }
+    showToast("Добавлено на стол: ${app.label}")
+}
+
+fun MenuViewModel.onNewAppInstalled(packageName: String) {
+    loadInstalledAppsAsync()
+    if (!_settings.value.autoAddNewApps) return
+    val ctx = getApplication<android.app.Application>()
+    if (packageName == ctx.packageName) return
+    if (_items.value.any { it.type == "app" && it.packageName == packageName }) return
+
+    viewModelScope.launch(Dispatchers.IO) {
+        val pm = ctx.packageManager
+        if (pm.getLaunchIntentForPackage(packageName) == null) return@launch
+        val label = runCatching {
+            val ai = pm.getApplicationInfo(packageName, 0)
+            pm.getApplicationLabel(ai).toString().trim()
+        }.getOrDefault("").ifBlank { packageName }
+        withContext(Dispatchers.Main) {
+            if (_items.value.none { it.type == "app" && it.packageName == packageName }) {
+                addAndroidApps(listOf(com.blik.mmenu.model.InstalledAppInfo(packageName, label)), null)
+            }
+        }
+    }
+}
+
+fun MenuViewModel.onAppUninstalled(packageName: String) {
+    loadInstalledAppsAsync()
+    val toRemove = _items.value.filter { it.type == "app" && it.packageName == packageName }.map { it.id }.toSet()
+    if (toRemove.isEmpty()) return
+    _items.value = _items.value.filterNot { toRemove.contains(it.id) }
+    updateSettings(true) { s -> s.copy(pinnedIds = s.pinnedIds.filterNot { toRemove.contains(it) }) }
+    viewModelScope.launch(Dispatchers.IO) {
+        db.deleteItems(toRemove)
+        refreshStorageStats()
+    }
+}

@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
 
 @Immutable
 @Serializable
-$cls
+data class MenuSettings(
     val theme: String = "dark",
     val customThemeColors: Boolean = false,
     val customBgColor: String = "#181C23",
@@ -26,7 +26,7 @@ $cls
     // Верхний статус-бар
     val showStatusBar: Boolean = true,
     val statusBarOpacity: Int = 90,
-    val statusBarStyle: String = "pill", // "pill" | "bar" | "transparent"
+    val statusBarStyle: String = "pill",
     val statusBarFontSize: Int = 12,
     val statusBarShowClock: Boolean = true,
     val statusBarShowDate: Boolean = true,
@@ -38,7 +38,7 @@ $cls
     // Нижний док
     val showDock: Boolean = true,
     val dockOpacity: Int = 90,
-    val dockStyle: String = "pill", // "pill" | "bar" | "transparent"
+    val dockStyle: String = "pill",
     val dockIconSize: Int = 44,
     val dockShowRunning: Boolean = true,
     val dockShowTasksBtn: Boolean = true,
@@ -56,17 +56,18 @@ $cls
     val appDrawerIcon: String = "",
     val appDrawerCols: Int = 4,
     val appDrawerIconSize: Int = 56,
+    val autoAddNewApps: Boolean = true,
 
-    // Защита и ориентация
+    // Защита, жесты и ориентация
     val lockMode: String = "password",
     val autoLockMode: String = "0",
     val biometricEnabled: Boolean = false,
     val flagSecure: Boolean = false,
     val systemLauncherEnabled: Boolean = false,
-    val screenOrientation: String = "auto", // "auto" | "portrait" | "landscape"
+    val screenOrientation: String = "auto",
     val doubleTapLock: Boolean = true,
     val swipeDownNotif: Boolean = true,
-    val showAppBadges: Boolean = true
+    val showAppBadges: Boolean = true,
 
     // Рабочий стол и папки
     val menuStyle: String = "free",
@@ -96,6 +97,7 @@ $cls
     val backdropBlur: Boolean = true
 )
 
+@Immutable
 @Serializable
 data class CategorySettings(
     val style: String = "inherit",
@@ -109,10 +111,11 @@ data class CategorySettings(
     val accent: String = ""
 )
 
+@Immutable
 @Serializable
 data class MenuItem(
     val id: String,
-    val type: String = "block", // "category" | "block" | "app" | "widget" | "settings" | "drawer"
+    val type: String = "block",
     val parentId: String? = null,
     val title: String = "",
     val icon: String = "",
@@ -161,6 +164,7 @@ data class SingleBlockExport(
     val blockData: BlockDataPayload? = null
 )
 
+@Immutable
 data class EffectiveSettings(
     val base: MenuSettings,
     val theme: String,
@@ -173,6 +177,7 @@ data class EffectiveSettings(
     val showIconsInList: Boolean
 )
 
+@Immutable
 data class ThemePalette(
     val key: String,
     val name: String,
@@ -206,11 +211,13 @@ data class WallpaperPreset(
     val isGrid: Boolean = false
 )
 
+@Immutable
 data class InstalledAppInfo(
     val packageName: String,
     val label: String
 )
 
+@Immutable
 data class WidgetProviderItem(
     val providerPackage: String,
     val providerClass: String,
@@ -220,6 +227,7 @@ data class WidgetProviderItem(
     val minRows: Int
 )
 
+@Immutable
 data class OpenWindowState(
     val itemId: String,
     val title: String,
@@ -300,7 +308,6 @@ object AppPresets {
         "med" to """<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>"""
     )
 
-
     const val PYTHON_TEMPLATE = """import datetime, math, platform
 
 print("=== blLauncher Python ===")
@@ -311,7 +318,7 @@ name = input("Как вас зовут? ")
 print(f"Привет, {name}! sqrt(144) = {math.sqrt(144)}")
 """
 
-    const val TERMUX_HTTP_RUNNER_CMD = """python3 -c "import http.server,socketserver,json,io,contextlib,traceback;exec('class H(http.server.BaseHTTPRequestHandler):\n def do_POST(s):\n  d=json.loads(s.rfile.read(int(s.headers[\"Content-Length\"])));buf=io.StringIO()\n  try:\n   with contextlib.redirect_stdout(buf),contextlib.redirect_stderr(buf):exec(compile(d[\"code\"],\"<termux>\",\"exec\"),{\"__name__\":\"__main__\"})\n  except BaseException:buf.write(traceback.format_exc())\n  s.send_response(200);s.end_headers();s.wfile.write(json.dumps({\"out\":buf.getvalue()}).encode())\n def log_message(s,*a):pass\nsocketserver.ThreadingTCPServer((\"127.0.0.1\",8765),H).serve_forever()')" """
+    const val TERMUX_HTTP_RUNNER_CMD = """python3 -c "import http.server,socketserver,json,io,contextlib,traceback;exec('class H(http.server.BaseHTTPRequestHandler):\\n def do_POST(s):\\n  d=json.loads(s.rfile.read(int(s.headers[\\\"Content-Length\\\"])));buf=io.StringIO()\\n  try:\\n   with contextlib.redirect_stdout(buf),contextlib.redirect_stderr(buf):exec(compile(d[\\\"code\\\"],\\\"<termux>\\\",\\\"exec\\\"),{\\\"__name__\\\":\\\"__main__\\\"})\\n  except BaseException:buf.write(traceback.format_exc())\\n  s.send_response(200);s.end_headers();s.wfile.write(json.dumps({\\\"out\\\":buf.getvalue()}).encode())\\n def log_message(s,*a):pass\\nsocketserver.ThreadingTCPServer((\\\"127.0.0.1\\\",8765),H).serve_forever()')" """
 
     const val BLOCK_TEMPLATE = """<div class="card" style="display:flex; flex-direction:column; gap:12px;">
   <h2 style="margin:0;">Мой блок</h2>

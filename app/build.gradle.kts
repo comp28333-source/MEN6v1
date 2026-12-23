@@ -15,7 +15,8 @@ val verProps = Properties().apply {
 val vMajor = (verProps.getProperty("VERSION_MAJOR") ?: "1").toInt()
 val vMinor = (verProps.getProperty("VERSION_MINOR") ?: "1").toInt()
 val vPatch = (verProps.getProperty("VERSION_PATCH") ?: "0").toInt()
-val computedVersionCode = vMajor * 10000 + vMinor * 100 + vPatch
+val ghRun = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 0
+val computedVersionCode = vMajor * 10000 + vMinor * 100 + vPatch + ghRun
 val computedVersionName = "$vMajor.$vMinor.$vPatch"
 
 android {

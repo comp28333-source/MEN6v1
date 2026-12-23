@@ -453,6 +453,7 @@ private fun GeneralSettingsTab(
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NeuCheckRow("СВАЙП СНИЗУ ВВЕРХ ДЛЯ ОТКРЫТИЯ", settings.appDrawerSwipeUp, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerSwipeUp = v) } }
             NeuCheckRow("КНОПКА ПРИЛОЖЕНИЙ В ДОКЕ", settings.appDrawerDockBtn, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerDockBtn = v) } }
+            NeuCheckRow("АВТОДОБАВЛЕНИЕ НОВЫХ ПРИЛОЖЕНИЙ НА СТОЛ", settings.autoAddNewApps, tokens) { v -> vm.updateSettings(true) { it.copy(autoAddNewApps = v) } }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 44.dp, tokens)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {

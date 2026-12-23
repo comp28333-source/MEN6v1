@@ -81,7 +81,17 @@ class MainActivity : FragmentActivity() {
 
     private val packageChangeReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            vm.loadInstalledAppsAsync()
+            val pkg = intent?.data?.schemeSpecificPart
+            val replacing = intent?.getBooleanExtra(Intent.EXTRA_REPLACING, false) ?: false
+            if (!pkg.isNullOrBlank() && !replacing) {
+                when (intent?.action) {
+                    Intent.ACTION_PACKAGE_ADDED -> vm.onNewAppInstalled(pkg)
+                    Intent.ACTION_PACKAGE_REMOVED -> vm.onAppUninstalled(pkg)
+                    else -> vm.loadInstalledAppsAsync()
+                }
+            } else {
+                vm.loadInstalledAppsAsync()
+            }
             vm.loadInstalledWidgetsAsync()
         }
     }
