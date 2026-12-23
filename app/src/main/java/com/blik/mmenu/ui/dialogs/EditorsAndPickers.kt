@@ -219,7 +219,6 @@ fun CategoryEditorDialog(
             }
 
             NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
-            NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             NeuSectionLabel("НАСТРОЙКИ ОКНА ЭТОЙ КАТЕГОРИИ", tokens)
@@ -487,8 +486,8 @@ fun BlockEditorDialog(
 
             NeuCheckRow("ПРИМЕНЯТЬ ТЕМУ И СТИЛЬ МЕНЮ ВНУТРИ БЛОКА", adaptTheme, tokens) { adaptTheme = it }
             NeuCheckRow("ПОЛНОЭКРАННЫЙ РЕЖИМ (СКРЫТЬ ПАНЕЛЬ)", fullscreen, tokens) { fullscreen = it }
-            NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
             NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
+            NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             if (existing != null && hasSavedData) {
@@ -784,7 +783,6 @@ fun AppItemEditorDialog(
             }
 
             NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
-            NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
@@ -1022,7 +1020,6 @@ fun PythonEditorDialog(
             }
 
             NeuCheckRow("📌 ЗАКРЕПИТЬ В НИЖНЕМ ДОКЕ", pinned, tokens) { pinned = it }
-            NeuCheckRow("⚡ НЕ УСЫПЛЯТЬ В ФОНЕ (ЧАТ / ТАЙМЕРЫ)", keepAliveInBg, tokens) { keepAliveInBg = it }
             NeuCheckRow("🔒 ЛИЧНЫЙ СЕЙФ (ТРЕБУЕТ КОД)", locked, tokens) { locked = it }
 
             if (existing != null) {
