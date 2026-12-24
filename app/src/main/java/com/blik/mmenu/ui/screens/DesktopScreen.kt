@@ -114,8 +114,15 @@ fun DesktopScreen(
     var showDesktopAddModal by remember { mutableStateOf(false) }
     var showPageManagerModal by remember { mutableStateOf(false) }
     var draggingItemId by remember { mutableStateOf<String?>(null) }
+    var dockRootBounds by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+    val dockSlotBounds = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
+    var hoveredDockSlot by remember { mutableStateOf<Int?>(null) }
+    var dockAddSlotIdx by remember { mutableStateOf<Int?>(null) }
     val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
+    val dockItems = remember(allItems) {
+        allItems.filter { it.visible && it.parentId == MenuViewModel.DOCK_PARENT_ID }
+    }
     val pinnedItems = remember(settings.pinnedIds, allItems) {
         settings.pinnedIds.mapNotNull { pid -> allItems.find { it.id == pid && it.visible } }
     }
@@ -474,6 +481,53 @@ fun DesktopScreen(
             }
         }
     }
+
+    dockAddSlotIdx?.let { slotIdx ->
+        NeuModalDialog("ДОБАВИТЬ В ДОК (ЯЧЕЙКА №${slotIdx + 1})", tokens, onDismiss = { dockAddSlotIdx = null }) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                NeuActionPill("📱 Android-приложение", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
+                    dockAddSlotIdx = null
+                    vm.dockTargetSlot.value = slotIdx
+                    vm.appPickerParentId.value = MenuViewModel.DOCK_PARENT_ID
+                    if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
+                    vm.showAppPicker.value = true
+                }
+                NeuActionPill("🧩 HTML-блок", tokens, modifier = Modifier.fillMaxWidth()) {
+                    dockAddSlotIdx = null
+                    vm.dockTargetSlot.value = slotIdx
+                    vm.editingBlockId.value = null
+                    vm.blockEditorParentId.value = MenuViewModel.DOCK_PARENT_ID
+                    vm.prefillBlockCode.value = null
+                    vm.showBlockEditor.value = true
+                }
+                NeuActionPill("🐍 Python-блок (.py)", tokens, modifier = Modifier.fillMaxWidth()) {
+                    dockAddSlotIdx = null
+                    vm.dockTargetSlot.value = slotIdx
+                    vm.editingPythonId.value = null
+                    vm.pythonEditorParentId.value = MenuViewModel.DOCK_PARENT_ID
+                    vm.showPythonEditor.value = true
+                }
+                NeuActionPill("📁 Папка в Док", tokens, modifier = Modifier.fillMaxWidth()) {
+                    dockAddSlotIdx = null
+                    vm.dockTargetSlot.value = slotIdx
+                    vm.editingCategoryId.value = null
+                    vm.categoryEditorParentId.value = MenuViewModel.DOCK_PARENT_ID
+                    vm.showCategoryEditor.value = true
+                }
+                NeuActionPill("⚙ Ярлык Настроек", tokens, modifier = Modifier.fillMaxWidth()) {
+                    dockAddSlotIdx = null
+                    vm.dockTargetSlot.value = slotIdx
+                    vm.addSpecialShortcut("settings", "НАСТРОЙКИ", "vec:sliders|${settings.accent}", MenuViewModel.DOCK_PARENT_ID)
+                }
+                NeuActionPill("⊞ Меню всех приложений", tokens, modifier = Modifier.fillMaxWidth()) {
+                    dockAddSlotIdx = null
+                    vm.dockTargetSlot.value = slotIdx
+                    vm.addSpecialShortcut("drawer", "ПРИЛОЖЕНИЯ", "vec:grid|${settings.accent}", MenuViewModel.DOCK_PARENT_ID)
+                }
+            }
+        }
+    }
+
 }
 
 @Composable
@@ -514,7 +568,7 @@ private fun FreeLauncherCanvas(
     var hoveredFolderId by remember { mutableStateOf<String?>(null) }
     val edgeMarginPx = with(density) { 28.dp.toPx() }
 
-    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+    BoxWithConstraints(modifier = Modifier.fillMaxSize().onGloballyPositioned { canvasRootTopLeft = it.boundsInRoot().topLeft }) {
         val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
         val cellWPx = canvasW / cols
@@ -587,6 +641,11 @@ private fun FreeLauncherCanvas(
             coords
         }
 
+        var canvasRootTopLeft by remember { mutableStateOf(Offset.Zero) }
+        val curCanvasTopLeft by rememberUpdatedState(canvasRootTopLeft)
+        val curDockBounds by rememberUpdatedState(dockRootBounds)
+        val curDockSlotBounds by rememberUpdatedState(dockSlotBounds)
+        var localHoveredDockSlot by remember { mutableStateOf<Int?>(null) }
         val curCoords by rememberUpdatedState(itemCoords)
         val curItems by rememberUpdatedState(items)
         val curAllRoot by rememberUpdatedState(allRootItems)
@@ -783,6 +842,19 @@ private fun FreeLauncherCanvas(
                                             }
                                         }
 
+                                        val rootCenter = Offset(curCanvasTopLeft.x + screenX, curCanvasTopLeft.y + screenY)
+                                        val inDock = curDockBounds?.contains(rootCenter) == true
+                                        val hitDockSlot = if (inDock) {
+                                            curDockSlotBounds.entries.minByOrNull { (_, r) ->
+                                                hypot((rootCenter.x - r.center.x).toDouble(), (rootCenter.y - r.center.y).toDouble())
+                                            }?.key ?: 0
+                                        } else null
+                                        if (hitDockSlot != localHoveredDockSlot) {
+                                            localHoveredDockSlot = hitDockSlot
+                                            onHoveredDockSlotChange(hitDockSlot)
+                                            if (hitDockSlot != null) DeviceStatsUtils.vibrate(context, 12)
+                                        }
+
                                         // Папка-приёмник на текущей видимой странице
                                         val targetFolder = if (curActivePage == pageIdx) {
                                             curItems.firstOrNull { other ->
@@ -806,7 +878,10 @@ private fun FreeLauncherCanvas(
                                         val pageDelta = targetPage - pageIdx
                                         val localX = (curBaseOffset.x + dragOffset.x) - pageDelta * curCanvasW
                                         val localY = curBaseOffset.y + dragOffset.y
-                                        val folderTarget = hoveredFolderId?.let { fId -> curAllRoot.find { it.id == fId } }
+                                        val dockDropSlot = localHoveredDockSlot
+                                        localHoveredDockSlot = null
+                                        onHoveredDockSlotChange(null)
+                                        val folderTarget = if (dockDropSlot == null) hoveredFolderId?.let { fId -> curAllRoot.find { it.id == fId } } else null
                                         val nx = (localX / curCanvasW).coerceIn(0f, 0.96f)
                                         val ny = (localY / curCanvasH).coerceIn(0f, 0.96f)
                                         val moved = totalDrag >= slop * 1.2f
@@ -818,6 +893,7 @@ private fun FreeLauncherCanvas(
                                         scope.launch { delay(90L); suppressTap = false }
 
                                         when {
+                                            dockDropSlot != null -> onDropIntoDock(item.id, dockDropSlot)
                                             folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
                                             moved || targetPage != pageIdx -> onMovePosition(item.id, nx, ny, targetPage)
                                             else -> onItemLongAction(item)

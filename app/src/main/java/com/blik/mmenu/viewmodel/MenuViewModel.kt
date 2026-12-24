@@ -48,6 +48,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val navStack: StateFlow<List<String>> = _navStack.asStateFlow()
 
     val currentDesktopPage = MutableStateFlow(0)
+    val dockTargetSlot = MutableStateFlow<Int?>(null)
 
     internal val _passwordHash = MutableStateFlow("")
     val passwordHash: StateFlow<String> = _passwordHash.asStateFlow()
@@ -262,7 +263,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     fun normalizeItems(raw: List<MenuItem>): List<MenuItem> {
         val catIds = raw.filter { it.type == "category" }.map { it.id }.toSet()
         return raw.map { it ->
-            val validParent = if (it.parentId != null && it.parentId != it.id && catIds.contains(it.parentId)) it.parentId else null
+            val validParent = if (it.parentId == DOCK_PARENT_ID || (it.parentId != null && it.parentId != it.id && catIds.contains(it.parentId))) it.parentId else null
             it.copy(parentId = validParent)
         }
     }
@@ -754,5 +755,6 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     companion object {
         const val MAX_OPEN_WINDOWS = 5
+        const val DOCK_PARENT_ID = "__DOCK__"
     }
 }

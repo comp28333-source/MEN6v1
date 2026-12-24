@@ -1102,3 +1102,54 @@ fun MenuViewModel.removeDesktopPage(pageIdx: Int) {
     if (currentDesktopPage.value >= newCount) currentDesktopPage.value = newCount - 1
     showToast("Экран удалён")
 }
+
+
+fun MenuViewModel.moveItemToDockSlot(itemId: String, targetSlot: Int) {
+    val item = _items.value.find { it.id == itemId } ?: return
+    if (item.type == "widget") return
+    val maxSlots = (_settings.value.dockCols.coerceIn(3, 8) * _settings.value.dockRows.coerceIn(1, 2)).coerceAtLeast(1)
+    val safeSlot = targetSlot.coerceIn(0, maxSlots - 1)
+    val occupant = _items.value.firstOrNull {
+        it.id != itemId && it.parentId == MenuViewModel.DOCK_PARENT_ID && it.dockSlot == safeSlot
+    }
+    val oldSlot = if (item.parentId == MenuViewModel.DOCK_PARENT_ID) item.dockSlot else -1
+    val changed = mutableListOf<MenuItem>()
+    val updatedTarget = item.copy(parentId = MenuViewModel.DOCK_PARENT_ID, dockSlot = safeSlot)
+    changed.add(updatedTarget)
+
+    val updatedOcc = if (occupant != null) {
+        val nextSlot = if (oldSlot >= 0) oldSlot else {
+            val used = _items.value.filter { it.parentId == MenuViewModel.DOCK_PARENT_ID }.map { it.dockSlot }.toSet()
+            (0 until maxSlots).firstOrNull { !used.contains(it) } ?: -1
+        }
+        val o = if (nextSlot >= 0) occupant.copy(dockSlot = nextSlot)
+        else occupant.copy(parentId = null, dockSlot = -1, page = currentDesktopPage.value)
+        changed.add(o)
+        o
+    } else null
+
+    _items.value = _items.value.map {
+        when (it.id) {
+            updatedTarget.id -> updatedTarget
+            updatedOcc?.id -> updatedOcc
+            else -> it
+        }
+    }
+    updatePinState(itemId, false)
+    viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(changed) }
+    showToast("Добавлено в Док")
+}
+
+fun MenuViewModel.moveDockItemToDesktop(itemId: String, normX: Float, normY: Float, targetPage: Int = currentDesktopPage.value) {
+    val item = _items.value.find { it.id == itemId && it.parentId == MenuViewModel.DOCK_PARENT_ID } ?: return
+    val moved = item.copy(parentId = null, dockSlot = -1, page = targetPage)
+    _items.value = _items.value.map { if (it.id == itemId) moved else it }
+    updateItemPosition(itemId, normX, normY, _settings.value.snapToGrid, targetPage)
+    showToast("Перенесено на рабочий стол")
+}
+
+fun MenuViewModel.findFreeDockSlot(): Int {
+    val maxSlots = (_settings.value.dockCols.coerceIn(3, 8) * _settings.value.dockRows.coerceIn(1, 2)).coerceAtLeast(1)
+    val used = _items.value.filter { it.visible && it.parentId == MenuViewModel.DOCK_PARENT_ID }.map { it.dockSlot }.toSet()
+    return (0 until maxSlots).firstOrNull { !used.contains(it) } ?: 0
+}
