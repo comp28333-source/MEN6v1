@@ -475,7 +475,7 @@ fun MenuViewModel.duplicateBlock(itemId: String) {
         title = "${orig.title} (копия)",
         badge = "",
         statusText = "",
-        page = if (parentId == null) currentDesktopPage.value else 0,
+        page = if (orig.parentId == null) currentDesktopPage.value else 0,
             posX = px,
         posY = py,
         sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1,
