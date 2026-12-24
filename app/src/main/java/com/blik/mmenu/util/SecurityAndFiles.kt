@@ -295,7 +295,7 @@ object ImageAndFileUtils {
 
     fun decodeBase64ToImageBitmap(raw: String): ImageBitmap? {
         if (raw.isBlank()) return null
-        val key = raw.length.toString() + ":" + raw.take(48)
+        val key = if (raw.startsWith("file://")) raw else (raw.length.toString() + ":" + raw.hashCode() + ":" + raw.takeLast(32))
         imageCache.get(key)?.let { return it }
         return runCatching {
             val bmp = if (raw.startsWith("file://")) {

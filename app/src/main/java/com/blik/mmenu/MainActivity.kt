@@ -168,6 +168,10 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
+        if (intent?.action == Intent.ACTION_MAIN && intent.hasCategory(Intent.CATEGORY_HOME)) {
+            vm.goToHomeDesktopPage()
+            return
+        }
         if (intent?.action == LauncherApps.ACTION_CONFIRM_PIN_SHORTCUT) {
             runCatching {
                 val la = getSystemService(Context.LAUNCHER_APPS_SERVICE) as? LauncherApps ?: return

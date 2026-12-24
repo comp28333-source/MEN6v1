@@ -416,6 +416,15 @@ private fun GeneralSettingsTab(
             NeuChoiceChip("☰ Список", settings.categoryStyle == "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryStyle = "list") } }
         }
 
+        NeuSectionLabel("ЭКРАНЫ РАБОЧЕГО СТОЛА (ОСНОВНОЙ: №${settings.homePageIndex + 1})", tokens, "${settings.desktopPageCount} шт.")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuActionPill("➕ Добавить экран", tokens, modifier = Modifier.weight(1f)) { vm.addDesktopPage() }
+            if (settings.desktopPageCount > 1) {
+                NeuActionPill("🏠 Текущий основным", tokens, modifier = Modifier.weight(1f)) {
+                    vm.setHomeDesktopPage(vm.currentDesktopPage.value)
+                }
+            }
+        }
         NeuCheckRow("ПРИВЯЗКА К СЕТКЕ ПРИ ПЕРЕТАСКИВАНИИ", settings.snapToGrid, tokens) { v -> vm.updateSettings(true) { it.copy(snapToGrid = v) } }
         NeuSliderRow("СТОЛБЦЫ РАБОЧЕГО СТОЛА", settings.desktopCols.toFloat(), 2f..12f, "", tokens) { v -> vm.updateSettings { it.copy(desktopCols = v.roundToInt()) } }
         NeuSliderRow("СТРОКИ РАБОЧЕГО СТОЛА", settings.desktopRows.toFloat(), 3f..16f, "", tokens) { v -> vm.updateSettings { it.copy(desktopRows = v.roundToInt()) } }

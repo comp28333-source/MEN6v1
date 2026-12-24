@@ -19,6 +19,8 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -30,10 +32,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -60,6 +62,7 @@ import com.blik.mmenu.ui.theme.neuRaised
 import com.blik.mmenu.util.BlAccessibilityService
 import com.blik.mmenu.util.DeviceStatsUtils
 import com.blik.mmenu.viewmodel.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.hypot
@@ -82,11 +85,34 @@ fun DesktopScreen(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
+
     val rootItems = remember(allItems) {
         allItems.filter { it.visible && it.parentId == null }
     }
 
+    val pageCount = settings.desktopPageCount.coerceIn(1, 20)
+    val homePage = settings.homePageIndex.coerceIn(0, pageCount - 1)
+    val vmCurrentPage by vm.currentDesktopPage.collectAsState()
+    val pagerState = rememberPagerState(
+        initialPage = vmCurrentPage.coerceIn(0, pageCount - 1),
+        pageCount = { pageCount }
+    )
+
+    LaunchedEffect(pagerState.currentPage) {
+        if (vm.currentDesktopPage.value != pagerState.currentPage) {
+            vm.currentDesktopPage.value = pagerState.currentPage
+        }
+    }
+    LaunchedEffect(vmCurrentPage, pageCount) {
+        val safe = vmCurrentPage.coerceIn(0, pageCount - 1)
+        if (pagerState.currentPage != safe) {
+            pagerState.animateScrollToPage(safe)
+        }
+    }
+
     var showDesktopAddModal by remember { mutableStateOf(false) }
+    var showPageManagerModal by remember { mutableStateOf(false) }
     var draggingItemId by remember { mutableStateOf<String?>(null) }
     val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
@@ -105,8 +131,8 @@ fun DesktopScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(settings.appDrawerSwipeUp) {
-                if (!settings.appDrawerSwipeUp) return@pointerInput
+            .pointerInput(settings.appDrawerSwipeUp, settings.swipeDownNotif) {
+                if (!settings.appDrawerSwipeUp && !settings.swipeDownNotif) return@pointerInput
                 var startedAtBottom = false
                 var accum = 0f
                 val totalH = size.height.toFloat()
@@ -117,14 +143,14 @@ fun DesktopScreen(
                     },
                     onVerticalDrag = { _, dragAmount ->
                         accum += dragAmount
-                        if (startedAtBottom) {
+                        if (startedAtBottom && settings.appDrawerSwipeUp) {
                             if (accum < -swipeThresholdPx) {
                                 startedAtBottom = false
                                 accum = 0f
                                 if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
                                 vm.showAppDrawer.value = true
                             }
-                        } else if (settings.swipeDownNotif && accum > swipeThresholdPx * 1.25f) {
+                        } else if (!startedAtBottom && settings.swipeDownNotif && accum > swipeThresholdPx * 1.25f) {
                             accum = 0f
                             BlAccessibilityService.expandNotificationPanel(context)
                         }
@@ -187,98 +213,149 @@ fun DesktopScreen(
                 }
             }
 
-            // Область рабочего стола: слой пустого фона (для добавления) лежит ОТДЕЛЬНО ПОД иконками, чтобы не перехватывать зажатие иконок!
+            // Многостраничный рабочий стол (HorizontalPager)
             Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .combinedClickable(
-                            indication = null,
-                            interactionSource = remember { MutableInteractionSource() },
-                            onClick = { if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null },
-                            onDoubleClick = {
-                                if (settings.doubleTapLock && activeWidgetEditId == null) {
-                                    val svc = BlAccessibilityService.instance
-                                    if (svc == null || !svc.lockNow()) {
-                                        vm.showToast("Включите спец. возможности для блокировки экрана")
-                                        BlAccessibilityService.openSettings(context)
-                                    }
-                                }
-                            },
-                            onLongClick = {
-                                if (activeWidgetEditId != null) {
-                                    vm.activeWidgetEditId.value = null
-                                } else {
-                                    DeviceStatsUtils.vibrate(context, 18)
-                                    showDesktopAddModal = true
-                                }
-                            }
-                        )
-                )
-
-                if (rootItems.isEmpty()) {
-                    EmptyDesktopView(
+                if (settings.menuStyle == "list") {
+                    DesktopListView(
+                        items = rootItems.filter { it.type != "widget" },
+                        eff = eff,
                         tokens = tokens,
-                        onAddCategory = { vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true },
-                        onAddBlock = { vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true },
-                        onAddApp = { vm.appPickerParentId.value = null; if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync(); vm.showAppPicker.value = true },
-                        onAddWidget = { vm.loadInstalledWidgetsAsync(); vm.showWidgetPicker.value = true },
-                        onAddPython = { vm.editingPythonId.value = null; vm.pythonEditorParentId.value = null; vm.showPythonEditor.value = true }
+                        openWindowIds = openWindowIds,
+                        isLockedFn = { vm.isItemLocked(it) },
+                        unreadCounts = unreadCounts,
+                        onItemClick = { item, origin -> vm.openItem(item.id, origin) },
+                        onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
+                    )
+                } else if (settings.menuStyle == "icons") {
+                    DesktopGridView(
+                        items = rootItems.filter { it.type != "widget" },
+                        eff = eff,
+                        tokens = tokens,
+                        openWindowIds = openWindowIds,
+                        isLockedFn = { vm.isItemLocked(it) },
+                        unreadCounts = unreadCounts,
+                        onItemClick = { item, origin -> vm.openItem(item.id, origin) },
+                        onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
                     )
                 } else {
-                    when (settings.menuStyle) {
-                        "list" -> {
-                            DesktopListView(
-                                items = rootItems.filter { it.type != "widget" },
-                                eff = eff,
-                                tokens = tokens,
-                                openWindowIds = openWindowIds,
-                                isLockedFn = { vm.isItemLocked(it) },
-                                unreadCounts = unreadCounts,
-                                onItemClick = { item, origin -> vm.openItem(item.id, origin) },
-                                onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
-                            )
+                    HorizontalPager(
+                        state = pagerState,
+                        beyondViewportPageCount = 2,
+                        userScrollEnabled = (draggingItemId == null && activeWidgetEditId == null),
+                        modifier = Modifier.fillMaxSize()
+                    ) { pageIdx ->
+                        val pageItems = remember(rootItems, pageIdx, pageCount) {
+                            rootItems.filter { it.page.coerceIn(0, pageCount - 1) == pageIdx }
                         }
-                        "icons" -> {
-                            DesktopGridView(
-                                items = rootItems.filter { it.type != "widget" },
-                                eff = eff,
-                                tokens = tokens,
-                                openWindowIds = openWindowIds,
-                                isLockedFn = { vm.isItemLocked(it) },
-                                unreadCounts = unreadCounts,
-                                onItemClick = { item, origin -> vm.openItem(item.id, origin) },
-                                onItemLongClick = { DeviceStatsUtils.vibrate(context, 20); vm.actionSheetItemId.value = it.id }
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .combinedClickable(
+                                        indication = null,
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        onClick = { if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null },
+                                        onDoubleClick = {
+                                            if (settings.doubleTapLock && activeWidgetEditId == null) {
+                                                val svc = BlAccessibilityService.instance
+                                                if (svc == null || !svc.lockNow()) {
+                                                    vm.showToast("Включите спец. возможности для блокировки")
+                                                }
+                                            }
+                                        },
+                                        onLongClick = {
+                                            if (activeWidgetEditId != null) {
+                                                vm.activeWidgetEditId.value = null
+                                            } else {
+                                                DeviceStatsUtils.vibrate(context, 18)
+                                                showDesktopAddModal = true
+                                            }
+                                        }
+                                    )
                             )
+
+                            if (pageItems.isEmpty() && pageIdx == 0 && rootItems.isEmpty()) {
+                                EmptyDesktopView(
+                                    tokens = tokens,
+                                    onAddCategory = { vm.editingCategoryId.value = null; vm.categoryEditorParentId.value = null; vm.showCategoryEditor.value = true },
+                                    onAddBlock = { vm.editingBlockId.value = null; vm.blockEditorParentId.value = null; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true },
+                                    onAddApp = { vm.appPickerParentId.value = null; if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync(); vm.showAppPicker.value = true },
+                                    onAddWidget = { vm.loadInstalledWidgetsAsync(); vm.showWidgetPicker.value = true },
+                                    onAddPython = { vm.editingPythonId.value = null; vm.pythonEditorParentId.value = null; vm.showPythonEditor.value = true }
+                                )
+                            } else {
+                                FreeLauncherCanvas(
+                                    pageIdx = pageIdx,
+                                    activePagerPage = pagerState.currentPage,
+                                    pageCount = pageCount,
+                                    items = pageItems,
+                                    allRootItems = rootItems,
+                                    settings = settings,
+                                    tokens = tokens,
+                                    openWindowIds = openWindowIds,
+                                    draggingItemId = draggingItemId,
+                                    activeWidgetEditId = activeWidgetEditId,
+                                    isLockedFn = { vm.isItemLocked(it) },
+                                    unreadCounts = unreadCounts,
+                                    widgetViewFactory = widgetViewFactory,
+                                    onDraggingChange = { draggingItemId = it },
+                                    onRequestPageStep = { delta ->
+                                        val next = (pagerState.currentPage + delta).coerceIn(0, pageCount - 1)
+                                        if (next != pagerState.currentPage) {
+                                            scope.launch { pagerState.animateScrollToPage(next) }
+                                        }
+                                    },
+                                    onItemClick = { item, origin -> vm.openItem(item.id, origin) },
+                                    onItemLongAction = { item ->
+                                        DeviceStatsUtils.vibrate(context, 24)
+                                        vm.actionSheetItemId.value = item.id
+                                    },
+                                    onMovePosition = { itemId, nx, ny, targetPage ->
+                                        vm.updateItemPosition(itemId, nx, ny, settings.snapToGrid, targetPage)
+                                    },
+                                    onDropIntoFolder = { draggedId, folder ->
+                                        vm.moveItemToParent(draggedId, folder.id, "Перемещено в «${folder.title}»")
+                                    },
+                                    onWidgetGeometryChange = { wId, nc, nr, sc, sr, targetPage ->
+                                        vm.updateWidgetGeometryAndShiftIcons(wId, nc, nr, sc, sr, targetPage)
+                                    },
+                                    onFinishWidgetEdit = { vm.activeWidgetEditId.value = null },
+                                    onDeleteWidget = { wId -> vm.deleteItemById(wId) }
+                                )
+                            }
                         }
-                        else -> {
-                            FreeLauncherCanvas(
-                                items = rootItems,
-                                settings = settings,
-                                tokens = tokens,
-                                openWindowIds = openWindowIds,
-                                draggingItemId = draggingItemId,
-                                activeWidgetEditId = activeWidgetEditId,
-                                isLockedFn = { vm.isItemLocked(it) },
-                                unreadCounts = unreadCounts,
-                                widgetViewFactory = widgetViewFactory,
-                                onDraggingChange = { draggingItemId = it },
-                                onItemClick = { item, origin -> vm.openItem(item.id, origin) },
-                                onItemLongAction = { item ->
-                                    DeviceStatsUtils.vibrate(context, 24)
-                                    vm.actionSheetItemId.value = item.id
-                                },
-                                onMovePosition = { itemId, nx, ny ->
-                                    vm.updateItemPosition(itemId, nx, ny, settings.snapToGrid)
-                                },
-                                onDropIntoFolder = { draggedId, folder ->
-                                    vm.moveItemToParent(draggedId, folder.id, "Перемещено в «${folder.title}»")
-                                },
-                                onWidgetGeometryChange = { wId, nc, nr, sc, sr ->
-                                    vm.updateWidgetGeometryAndShiftIcons(wId, nc, nr, sc, sr)
-                                },
-                                onFinishWidgetEdit = { vm.activeWidgetEditId.value = null },
-                                onDeleteWidget = { wId -> vm.deleteItemById(wId) }
+                    }
+                }
+            }
+
+            // Индикатор экранов рабочего стола (нажмите для добавления/удаления/выбора основного экрана)
+            if (settings.menuStyle == "free") {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(tokens.surface.copy(alpha = 0.55f))
+                        .clickable { showPageManagerModal = true }
+                        .padding(horizontal = 12.dp, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (i in 0 until pageCount) {
+                        val isCur = pagerState.currentPage == i
+                        val isHome = homePage == i
+                        if (isHome) {
+                            Icon(
+                                imageVector = Icons.Rounded.Home,
+                                contentDescription = "Основной экран",
+                                tint = if (isCur) tokens.accent else tokens.textMuted.copy(alpha = 0.7f),
+                                modifier = Modifier.size(if (isCur) 15.dp else 12.dp)
+                            )
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (isCur) 9.dp else 6.dp)
+                                    .clip(CircleShape)
+                                    .background(if (isCur) tokens.accent else tokens.textMuted.copy(alpha = 0.45f))
                             )
                         }
                     }
@@ -311,8 +388,53 @@ fun DesktopScreen(
         }
     }
 
+    if (showPageManagerModal) {
+        NeuModalDialog("ЭКРАНЫ РАБОЧЕГО СТОЛА", tokens, onDismiss = { showPageManagerModal = false }) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                for (i in 0 until pageCount) {
+                    val isHome = homePage == i
+                    val isCur = pagerState.currentPage == i
+                    val countOnPage = rootItems.count { it.page.coerceIn(0, pageCount - 1) == i }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .neuRaised(tokens, depthScale = 0.65f, customBorder = if (isCur) tokens.accent else null)
+                            .clickable {
+                                scope.launch { pagerState.animateScrollToPage(i) }
+                                showPageManagerModal = false
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Экран №${i + 1}" + if (isHome) "  (🏠 Основной)" else "",
+                                color = if (isHome) tokens.accent else tokens.text,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text("Элементов: $countOnPage", color = tokens.textMuted, fontSize = 11.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (!isHome) {
+                                NeuActionPill("🏠 Основным", tokens) { vm.setHomeDesktopPage(i) }
+                            }
+                            if (pageCount > 1) {
+                                NeuActionPill("✕", tokens, isDanger = true) { vm.removeDesktopPage(i) }
+                            }
+                        }
+                    }
+                }
+                NeuActionPill("➕ Добавить новый экран", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
+                    vm.addDesktopPage()
+                }
+            }
+        }
+    }
+
     if (showDesktopAddModal) {
-        NeuModalDialog("ДОБАВИТЬ НА РАБОЧИЙ СТОЛ", tokens, onDismiss = { showDesktopAddModal = false }) {
+        NeuModalDialog("ДОБАВИТЬ НА ЭКРАН №${pagerState.currentPage + 1}", tokens, onDismiss = { showDesktopAddModal = false }) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 NeuActionPill("📁 Новая папка", tokens, modifier = Modifier.fillMaxWidth()) {
                     showDesktopAddModal = false
@@ -337,6 +459,10 @@ fun DesktopScreen(
                     vm.loadInstalledWidgetsAsync()
                     vm.showWidgetPicker.value = true
                 }
+                NeuActionPill("📄 Экраны рабочего стола", tokens, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    showPageManagerModal = true
+                }
                 NeuActionPill("⚙ Настройки blLauncher", tokens, modifier = Modifier.fillMaxWidth()) {
                     showDesktopAddModal = false
                     vm.showSettingsModal.value = true
@@ -348,7 +474,11 @@ fun DesktopScreen(
 
 @Composable
 private fun FreeLauncherCanvas(
+    pageIdx: Int,
+    activePagerPage: Int,
+    pageCount: Int,
     items: List<MenuItem>,
+    allRootItems: List<MenuItem>,
     settings: MenuSettings,
     tokens: NeuThemeTokens,
     openWindowIds: Set<String>,
@@ -358,11 +488,12 @@ private fun FreeLauncherCanvas(
     unreadCounts: Map<String, Int> = emptyMap(),
     widgetViewFactory: (MenuItem) -> View?,
     onDraggingChange: (String?) -> Unit,
+    onRequestPageStep: (Int) -> Unit,
     onItemClick: (MenuItem, Offset?) -> Unit,
     onItemLongAction: (MenuItem) -> Unit,
-    onMovePosition: (String, Float, Float) -> Unit,
+    onMovePosition: (String, Float, Float, Int) -> Unit,
     onDropIntoFolder: (String, MenuItem) -> Unit,
-    onWidgetGeometryChange: (String, Int, Int, Int, Int) -> Unit,
+    onWidgetGeometryChange: (String, Int, Int, Int, Int, Int) -> Unit,
     onFinishWidgetEdit: () -> Unit,
     onDeleteWidget: (String) -> Unit
 ) {
@@ -373,6 +504,7 @@ private fun FreeLauncherCanvas(
     val cols = settings.desktopCols.coerceIn(2, 12)
     val rows = settings.desktopRows.coerceIn(3, 16)
     var hoveredFolderId by remember { mutableStateOf<String?>(null) }
+    val edgeMarginPx = with(density) { 28.dp.toPx() }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -447,11 +579,11 @@ private fun FreeLauncherCanvas(
             coords
         }
 
-        // Актуальные ссылки через rememberUpdatedState, чтобы pointerInput(item.id) НИКОГДА не сбрасывался в процессе жеста!
         val curCoords by rememberUpdatedState(itemCoords)
         val curItems by rememberUpdatedState(items)
-        val curCols by rememberUpdatedState(cols)
-        val curRows by rememberUpdatedState(rows)
+        val curAllRoot by rememberUpdatedState(allRootItems)
+        val curActivePage by rememberUpdatedState(activePagerPage)
+        val curPageCount by rememberUpdatedState(pageCount)
         val curCanvasW by rememberUpdatedState(canvasW)
         val curCanvasH by rememberUpdatedState(canvasH)
         val curCellWPx by rememberUpdatedState(cellWPx)
@@ -529,7 +661,7 @@ private fun FreeLauncherCanvas(
                                                 val nc = ((curBaseOffset.x + dragOffset.x) / curCellWPx).roundToInt()
                                                 val nr = ((curBaseOffset.y + dragOffset.y) / curCellHPx).roundToInt()
                                                 dragOffset = Offset.Zero
-                                                onWidgetGeometryChange(item.id, nc, nr, wSpanC, wSpanR)
+                                                onWidgetGeometryChange(item.id, nc, nr, wSpanC, wSpanR, pageIdx)
                                             },
                                             onDragCancel = { dragOffset = Offset.Zero }
                                         )
@@ -554,14 +686,14 @@ private fun FreeLauncherCanvas(
                                     onDragEnd = {
                                         val deltaC = (resizeRightPx / cellWPx).roundToInt()
                                         resizeRightPx = 0f
-                                        onWidgetGeometryChange(item.id, curCol, curRow, (wSpanC + deltaC).coerceIn(1, cols - curCol), wSpanR)
+                                        onWidgetGeometryChange(item.id, curCol, curRow, (wSpanC + deltaC).coerceIn(1, cols - curCol), wSpanR, pageIdx)
                                     })
                                 WidgetEdgeHandle(Modifier.align(Alignment.BottomCenter).offset(y = 6.dp), tokens,
                                     onDrag = { d -> resizeBottomPx += d.y },
                                     onDragEnd = {
                                         val deltaR = (resizeBottomPx / cellHPx).roundToInt()
                                         resizeBottomPx = 0f
-                                        onWidgetGeometryChange(item.id, curCol, curRow, wSpanC, (wSpanR + deltaR).coerceIn(1, rows - curRow))
+                                        onWidgetGeometryChange(item.id, curCol, curRow, wSpanC, (wSpanR + deltaR).coerceIn(1, rows - curRow), pageIdx)
                                     })
                                 WidgetEdgeHandle(Modifier.align(Alignment.CenterStart).offset(x = (-6).dp), tokens,
                                     onDrag = { d -> resizeLeftPx += d.x },
@@ -570,7 +702,7 @@ private fun FreeLauncherCanvas(
                                         val newC = (curCol + deltaC).coerceIn(0, curCol + wSpanC - 1)
                                         val newSpanC = (wSpanC - (newC - curCol)).coerceAtLeast(1)
                                         resizeLeftPx = 0f
-                                        onWidgetGeometryChange(item.id, newC, curRow, newSpanC, wSpanR)
+                                        onWidgetGeometryChange(item.id, newC, curRow, newSpanC, wSpanR, pageIdx)
                                     })
                                 WidgetEdgeHandle(Modifier.align(Alignment.TopCenter).offset(y = (-6).dp), tokens,
                                     onDrag = { d -> resizeTopPx += d.y },
@@ -579,7 +711,7 @@ private fun FreeLauncherCanvas(
                                         val newR = (curRow + deltaR).coerceIn(0, curRow + wSpanR - 1)
                                         val newSpanR = (wSpanR - (newR - curRow)).coerceAtLeast(1)
                                         resizeTopPx = 0f
-                                        onWidgetGeometryChange(item.id, curCol, newR, wSpanC, newSpanR)
+                                        onWidgetGeometryChange(item.id, curCol, newR, wSpanC, newSpanR, pageIdx)
                                     })
                             }
                         }
@@ -602,10 +734,14 @@ private fun FreeLauncherCanvas(
                             .pointerInput(item.id) {
                                 val slop = viewConfiguration.touchSlop
                                 var totalDrag = 0f
+                                var edgeJob: Job? = null
+                                var lastEdgeDir = 0
+
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = {
                                         suppressTap = true
                                         totalDrag = 0f
+                                        lastEdgeDir = 0
                                         isDraggingThis = true
                                         onDraggingChange(item.id)
                                         DeviceStatsUtils.vibrate(context, 18)
@@ -617,49 +753,75 @@ private fun FreeLauncherCanvas(
 
                                         val cW = curCellWPx
                                         val cH = curCellHPx
-                                        val centerX = curBaseOffset.x + dragOffset.x + cW / 2f
-                                        val centerY = curBaseOffset.y + dragOffset.y + cH / 2f
-                                        val targetFolder = curItems.firstOrNull { other ->
-                                            other.id != item.id && other.type == "category" && run {
-                                                val oPos = curCoords[other.id] ?: return@run false
-                                                val oCx = oPos.x + cW / 2f
-                                                val oCy = oPos.y + cH / 2f
-                                                hypot(centerX - oCx, centerY - oCy) < minOf(cW, cH) * 0.44f
+                                        val pageDelta = curActivePage - pageIdx
+                                        val screenX = curBaseOffset.x + dragOffset.x + cW / 2f - pageDelta * curCanvasW
+                                        val screenY = curBaseOffset.y + dragOffset.y + cH / 2f
+
+                                        // Переключение страниц при подведении к левому/правому краю
+                                        val dir = when {
+                                            screenX > curCanvasW - edgeMarginPx && curActivePage < curPageCount - 1 -> 1
+                                            screenX < edgeMarginPx && curActivePage > 0 -> -1
+                                            else -> 0
+                                        }
+                                        if (dir != lastEdgeDir) {
+                                            edgeJob?.cancel()
+                                            lastEdgeDir = dir
+                                            if (dir != 0) {
+                                                edgeJob = scope.launch {
+                                                    delay(450L)
+                                                    onRequestPageStep(dir)
+                                                    lastEdgeDir = 0
+                                                }
                                             }
                                         }
+
+                                        // Папка-приёмник на текущей видимой странице
+                                        val targetFolder = if (curActivePage == pageIdx) {
+                                            curItems.firstOrNull { other ->
+                                                other.id != item.id && other.type == "category" && run {
+                                                    val oPos = curCoords[other.id] ?: return@run false
+                                                    val oCx = oPos.x + cW / 2f
+                                                    val oCy = oPos.y + cH / 2f
+                                                    hypot(screenX - oCx, screenY - oCy) < minOf(cW, cH) * 0.44f
+                                                }
+                                            }
+                                        } else null
+
                                         if (targetFolder?.id != hoveredFolderId) {
                                             hoveredFolderId = targetFolder?.id
                                             if (targetFolder != null) DeviceStatsUtils.vibrate(context, 12)
                                         }
                                     },
                                     onDragEnd = {
-                                        val folderTarget = hoveredFolderId?.let { fId -> curItems.find { it.id == fId } }
-                                        val nx = ((curBaseOffset.x + dragOffset.x) / curCanvasW).coerceIn(0f, 0.96f)
-                                        val ny = ((curBaseOffset.y + dragOffset.y) / curCanvasH).coerceIn(0f, 0.96f)
+                                        edgeJob?.cancel()
+                                        val targetPage = curActivePage
+                                        val pageDelta = targetPage - pageIdx
+                                        val localX = (curBaseOffset.x + dragOffset.x) - pageDelta * curCanvasW
+                                        val localY = curBaseOffset.y + dragOffset.y
+                                        val folderTarget = hoveredFolderId?.let { fId -> curAllRoot.find { it.id == fId } }
+                                        val nx = (localX / curCanvasW).coerceIn(0f, 0.96f)
+                                        val ny = (localY / curCanvasH).coerceIn(0f, 0.96f)
                                         val moved = totalDrag >= slop * 1.2f
+
                                         isDraggingThis = false
                                         dragOffset = Offset.Zero
                                         hoveredFolderId = null
                                         onDraggingChange(null)
-                                        scope.launch {
-                                            delay(90L)
-                                            suppressTap = false
-                                        }
+                                        scope.launch { delay(90L); suppressTap = false }
+
                                         when {
                                             folderTarget != null -> onDropIntoFolder(item.id, folderTarget)
-                                            moved -> onMovePosition(item.id, nx, ny)
+                                            moved || targetPage != pageIdx -> onMovePosition(item.id, nx, ny, targetPage)
                                             else -> onItemLongAction(item)
                                         }
                                     },
                                     onDragCancel = {
+                                        edgeJob?.cancel()
                                         isDraggingThis = false
                                         dragOffset = Offset.Zero
                                         hoveredFolderId = null
                                         onDraggingChange(null)
-                                        scope.launch {
-                                            delay(90L)
-                                            suppressTap = false
-                                        }
+                                        scope.launch { delay(90L); suppressTap = false }
                                     }
                                 )
                             }
@@ -797,9 +959,12 @@ fun DesktopListView(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (item.badge.isNotBlank()) {
+                    val eb = item.badge.ifBlank {
+                        if (eff.base.showAppBadges && item.type == "app") (unreadCounts[item.packageName]?.takeIf { it > 0 }?.toString() ?: "") else ""
+                    }
+                    if (eb.isNotBlank()) {
                         Box(modifier = Modifier.defaultMinSize(minWidth = 20.dp, minHeight = 20.dp).clip(CircleShape).background(tokens.danger).padding(horizontal = 6.dp), contentAlignment = Alignment.Center) {
-                            Text(item.badge, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                            Text(eb, color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                     if (isRunning) Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(tokens.accent))
@@ -879,7 +1044,7 @@ private fun EmptyDesktopView(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Рабочий стол пуст.\nСоздайте папку, HTML-блок, ярлык или виджет.",
+                text = "Рабочий стол пуст.\nСоздайте папку, HTML/Python-блок, ярлык или виджет.",
                 color = tokens.textMuted, fontSize = 14.sp, textAlign = TextAlign.Center, fontFamily = tokens.fontFamily
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {

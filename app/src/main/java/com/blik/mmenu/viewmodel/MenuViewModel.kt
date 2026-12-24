@@ -47,6 +47,8 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     internal val _navStack = MutableStateFlow<List<String>>(emptyList())
     val navStack: StateFlow<List<String>> = _navStack.asStateFlow()
 
+    val currentDesktopPage = MutableStateFlow(0)
+
     internal val _passwordHash = MutableStateFlow("")
     val passwordHash: StateFlow<String> = _passwordHash.asStateFlow()
 
@@ -169,6 +171,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             val loadedShared = db.loadSharedData()
 
             _settings.value = loadedSettings
+            currentDesktopPage.value = loadedSettings.homePageIndex.coerceIn(0, (loadedSettings.desktopPageCount - 1).coerceAtLeast(0))
             val finalItems = if (loadedItems.isEmpty()) {
                 val settingsShortcut = MenuItem(
                     id = "builtin_settings",
@@ -462,6 +465,12 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         _navStack.value = path.map { it.id }
+    }
+
+    fun goToHomeDesktopPage() {
+        val homeIdx = _settings.value.homePageIndex.coerceIn(0, (_settings.value.desktopPageCount - 1).coerceAtLeast(0))
+        currentDesktopPage.value = homeIdx
+        if (_navStack.value.isNotEmpty()) closeFolderPopup()
     }
 
     fun exitCategory() {

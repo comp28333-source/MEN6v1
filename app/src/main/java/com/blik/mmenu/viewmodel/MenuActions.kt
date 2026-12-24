@@ -38,12 +38,13 @@ private fun buildOccupiedCellSet(
     items: List<MenuItem>,
     cols: Int,
     rows: Int,
+    page: Int = 0,
     excludeId: String? = null
 ): MutableSet<Pair<Int, Int>> {
     val occupied = mutableSetOf<Pair<Int, Int>>()
     val stepX = 1f / cols
     val stepY = 1f / rows
-    items.filter { it.visible && it.parentId == null && it.id != excludeId && it.posX >= 0f && it.posY >= 0f }.forEach { s ->
+    items.filter { it.visible && it.parentId == null && it.page == page && it.id != excludeId && it.posX >= 0f && it.posY >= 0f }.forEach { s ->
         val c0 = (s.posX / stepX).roundToInt().coerceIn(0, cols - 1)
         val r0 = (s.posY / stepY).roundToInt().coerceIn(0, rows - 1)
         if (s.type == "widget") {
@@ -90,7 +91,8 @@ fun MenuViewModel.findFreeDesktopSlot(parentId: String?): Pair<Float, Float> {
     val stepX = 1f / cols
     val stepY = 1f / rows
     if (parentId == null) {
-        val occupied = buildOccupiedCellSet(_items.value, cols, rows)
+        val curPage = currentDesktopPage.value
+        val occupied = buildOccupiedCellSet(_items.value, cols, rows, page = curPage)
         for (r in 0 until rows) {
             for (c in 0 until cols) {
                 if (!occupied.contains(c to r)) return (c * stepX) to (r * stepY)
@@ -114,7 +116,7 @@ fun MenuViewModel.findFreeDesktopSlot(parentId: String?): Pair<Float, Float> {
     return 0f to 0f
 }
 
-fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float, snap: Boolean) {
+fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float, snap: Boolean, targetPage: Int = currentDesktopPage.value) {
     val cols = _settings.value.desktopCols.coerceIn(2, 12)
     val rows = _settings.value.desktopRows.coerceIn(3, 16)
     val stepX = 1f / cols
@@ -124,7 +126,7 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
     if (!snap) {
         val fx = normX.coerceIn(0f, 1f - stepX * 0.7f)
         val fy = normY.coerceIn(0f, 1f - stepY * 0.7f)
-        val updated = targetItem.copy(posX = fx, posY = fy)
+        val updated = targetItem.copy(posX = fx, posY = fy, page = if (targetItem.parentId == null) targetPage else targetItem.page)
         _items.value = _items.value.map { if (it.id == itemId) updated else it }
         viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
         return
@@ -134,16 +136,16 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
     var r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
 
     if (targetItem.parentId == null && targetItem.type != "widget") {
-        val widgetCells = buildOccupiedCellSet(_items.value.filter { it.type == "widget" }, cols, rows, excludeId = itemId)
+        val widgetCells = buildOccupiedCellSet(_items.value.filter { it.type == "widget" }, cols, rows, page = targetPage, excludeId = itemId)
         if (widgetCells.contains(c to r)) {
-            val allOccupied = buildOccupiedCellSet(_items.value, cols, rows, excludeId = itemId)
+            val allOccupied = buildOccupiedCellSet(_items.value, cols, rows, page = targetPage, excludeId = itemId)
             val free = findNearestFreeCell(c, r, cols, rows, allOccupied)
             c = free.first
             r = free.second
         } else {
             // Если на целевой ячейке уже стоит другая иконка — аккуратно меняем их местами (или сдвигаем её на свободное место)
             val occupant = _items.value.firstOrNull { other ->
-                other.visible && other.parentId == null && other.id != itemId && other.type != "widget" &&
+                other.visible && other.parentId == null && other.page == targetPage && other.id != itemId && other.type != "widget" &&
                     other.posX >= 0f && other.posY >= 0f &&
                     (other.posX / stepX).roundToInt().coerceIn(0, cols - 1) == c &&
                     (other.posY / stepY).roundToInt().coerceIn(0, rows - 1) == r
@@ -151,14 +153,14 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
             if (occupant != null) {
                 val oldCol = if (targetItem.posX >= 0f) (targetItem.posX / stepX).roundToInt().coerceIn(0, cols - 1) else -1
                 val oldRow = if (targetItem.posY >= 0f) (targetItem.posY / stepY).roundToInt().coerceIn(0, rows - 1) else -1
-                val allOcc = buildOccupiedCellSet(_items.value, cols, rows, excludeId = occupant.id)
+                val allOcc = buildOccupiedCellSet(_items.value, cols, rows, page = targetPage, excludeId = occupant.id)
                 val (oc, or) = if (oldCol >= 0 && oldRow >= 0 && !widgetCells.contains(oldCol to oldRow)) {
                     oldCol to oldRow
                 } else {
                     findNearestFreeCell(c, r, cols, rows, allOcc)
                 }
-                val movedTarget = targetItem.copy(posX = c * stepX, posY = r * stepY)
-                val movedOccupant = occupant.copy(posX = oc * stepX, posY = or * stepY)
+                val movedTarget = targetItem.copy(posX = c * stepX, posY = r * stepY, page = targetPage)
+                val movedOccupant = occupant.copy(posX = oc * stepX, posY = or * stepY, page = targetItem.page)
                 _items.value = _items.value.map {
                     when (it.id) {
                         movedTarget.id -> movedTarget
@@ -172,7 +174,7 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
         }
     }
 
-    val updated = targetItem.copy(posX = c * stepX, posY = r * stepY)
+    val updated = targetItem.copy(posX = c * stepX, posY = r * stepY, page = if (targetItem.parentId == null) targetPage else targetItem.page)
     _items.value = _items.value.map { if (it.id == itemId) updated else it }
     viewModelScope.launch(Dispatchers.IO) { db.upsertItem(updated) }
 }
@@ -182,7 +184,8 @@ fun MenuViewModel.updateWidgetGeometryAndShiftIcons(
     newCol: Int,
     newRow: Int,
     newSpanCols: Int,
-    newSpanRows: Int
+    newSpanRows: Int,
+    targetPage: Int = currentDesktopPage.value
 ) {
     val cols = _settings.value.desktopCols.coerceIn(2, 12)
     val rows = _settings.value.desktopRows.coerceIn(3, 16)
@@ -199,19 +202,20 @@ fun MenuViewModel.updateWidgetGeometryAndShiftIcons(
     updatedList[wIdx] = updatedList[wIdx].copy(
         posX = c0 * stepX,
         posY = r0 * stepY,
+        page = targetPage,
         spanCols = sc,
         spanRows = sr
     )
 
     // Клетки, занятые всеми виджетами после перемещения/ресайза
-    val occupied = buildOccupiedCellSet(updatedList.filter { it.type == "widget" }, cols, rows)
+    val occupied = buildOccupiedCellSet(updatedList.filter { it.type == "widget" }, cols, rows, page = targetPage)
     val changedItems = mutableListOf(updatedList[wIdx])
 
     // Сначала фиксируем незатронутые иконки, затем сдвигаем те, что попали под виджет
     val collidingIndices = mutableListOf<Int>()
     for (i in updatedList.indices) {
         val it = updatedList[i]
-        if (!it.visible || it.parentId != null || it.type == "widget") continue
+        if (!it.visible || it.parentId != null || it.page != targetPage || it.type == "widget") continue
         val ic = (it.posX / stepX).roundToInt().coerceIn(0, cols - 1)
         val ir = (it.posY / stepY).roundToInt().coerceIn(0, rows - 1)
         if (occupied.contains(ic to ir)) {
@@ -323,6 +327,7 @@ fun MenuViewModel.saveCategory(
             icon = icon,
             visible = true,
             locked = locked,
+            page = if (parentId == null) currentDesktopPage.value else 0,
             posX = px,
             posY = py,
             sortOrder = nextSort,
@@ -394,6 +399,7 @@ fun MenuViewModel.saveBlock(
             fullscreen = fullscreen,
             locked = locked,
             keepAliveInBg = keepAliveInBg,
+            page = if (parentId == null) currentDesktopPage.value else 0,
             posX = px,
             posY = py,
             sortOrder = nextSort
@@ -427,6 +433,7 @@ fun MenuViewModel.addAndroidApps(apps: List<com.blik.mmenu.model.InstalledAppInf
             title = app.label,
             packageName = app.packageName,
             visible = true,
+            page = if (parentId == null) currentDesktopPage.value else 0,
             posX = px,
             posY = py,
             sortOrder = nextSort++
@@ -468,7 +475,8 @@ fun MenuViewModel.duplicateBlock(itemId: String) {
         title = "${orig.title} (копия)",
         badge = "",
         statusText = "",
-        posX = px,
+        page = if (parentId == null) currentDesktopPage.value else 0,
+            posX = px,
         posY = py,
         sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1,
         lastOpenedAt = 0L,
@@ -833,7 +841,8 @@ fun MenuViewModel.addSpecialShortcut(type: String, title: String, defaultVec: St
         title = title,
         icon = defaultVec,
         visible = true,
-        posX = px,
+        page = if (parentId == null) currentDesktopPage.value else 0,
+            posX = px,
         posY = py,
         sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
     )
@@ -852,7 +861,8 @@ fun MenuViewModel.addWidgetItem(appWidgetId: Int, label: String, spanCols: Int, 
     val sRows = spanRows.coerceIn(1, rows)
     val stepX = 1f / cols
     val stepY = 1f / rows
-    val occupied = buildOccupiedCellSet(_items.value, cols, rows)
+    val curPage = currentDesktopPage.value
+    val occupied = buildOccupiedCellSet(_items.value, cols, rows, page = curPage)
 
     var targetCol = 0
     var targetRow = 0
@@ -885,12 +895,13 @@ fun MenuViewModel.addWidgetItem(appWidgetId: Int, label: String, spanCols: Int, 
         spanCols = sCols,
         spanRows = sRows,
         visible = true,
+        page = curPage,
         posX = targetCol * stepX,
         posY = targetRow * stepY,
         sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
     )
     _items.value = _items.value + item
-    updateWidgetGeometryAndShiftIcons(newId, targetCol, targetRow, sCols, sRows)
+    updateWidgetGeometryAndShiftIcons(newId, targetCol, targetRow, sCols, sRows, curPage)
     viewModelScope.launch(Dispatchers.IO) { refreshStorageStats() }
     showToast("Виджет добавлен (удерживайте его для перемещения/размера)")
 }
@@ -901,7 +912,7 @@ fun MenuViewModel.updateWidgetSpan(itemId: String, spanCols: Int, spanRows: Int)
     val rows = _settings.value.desktopRows.coerceIn(3, 16)
     val curCol = ((item.posX * cols).roundToInt()).coerceIn(0, cols - 1)
     val curRow = ((item.posY * rows).roundToInt()).coerceIn(0, rows - 1)
-    updateWidgetGeometryAndShiftIcons(itemId, curCol, curRow, spanCols, spanRows)
+    updateWidgetGeometryAndShiftIcons(itemId, curCol, curRow, spanCols, spanRows, item.page)
 }
 
 
@@ -954,6 +965,7 @@ fun MenuViewModel.savePythonBlock(
             pythonMode = pythonMode,
             visible = true,
             locked = locked,
+            page = if (parentId == null) currentDesktopPage.value else 0,
             posX = px,
             posY = py,
             sortOrder = nextSort
@@ -978,7 +990,8 @@ fun MenuViewModel.addAndroidAppAt(app: com.blik.mmenu.model.InstalledAppInfo, no
     var c = (normX / stepX).roundToInt().coerceIn(0, cols - 1)
     var r = (normY / stepY).roundToInt().coerceIn(0, rows - 1)
 
-    val occupied = buildOccupiedCellSet(_items.value, cols, rows)
+    val curPage = currentDesktopPage.value
+    val occupied = buildOccupiedCellSet(_items.value, cols, rows, page = curPage)
     if (occupied.contains(c to r)) {
         val free = findNearestFreeCell(c, r, cols, rows, occupied)
         c = free.first
@@ -992,6 +1005,7 @@ fun MenuViewModel.addAndroidAppAt(app: com.blik.mmenu.model.InstalledAppInfo, no
         title = app.label,
         packageName = app.packageName,
         visible = true,
+        page = curPage,
         posX = c * stepX,
         posY = r * stepY,
         sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
@@ -1036,4 +1050,55 @@ fun MenuViewModel.onAppUninstalled(packageName: String) {
         db.deleteItems(toRemove)
         refreshStorageStats()
     }
+}
+
+
+fun MenuViewModel.addDesktopPage() {
+    val curCount = _settings.value.desktopPageCount.coerceIn(1, 20)
+    if (curCount >= 20) { showToast("Максимум 20 экранов"); return }
+    val newCount = curCount + 1
+    updateSettings(true) { it.copy(desktopPageCount = newCount) }
+    currentDesktopPage.value = newCount - 1
+    showToast("Добавлен экран №$newCount")
+}
+
+fun MenuViewModel.setHomeDesktopPage(pageIdx: Int) {
+    val maxIdx = (_settings.value.desktopPageCount - 1).coerceAtLeast(0)
+    val safe = pageIdx.coerceIn(0, maxIdx)
+    updateSettings(true) { it.copy(homePageIndex = safe) }
+    showToast("Экран №${safe + 1} назначен основным")
+}
+
+fun MenuViewModel.removeDesktopPage(pageIdx: Int) {
+    val curCount = _settings.value.desktopPageCount.coerceIn(1, 20)
+    if (curCount <= 1) { showToast("Нельзя удалить единственный экран"); return }
+    val safeDel = pageIdx.coerceIn(0, curCount - 1)
+    val movedItems = mutableListOf<MenuItem>()
+    _items.value = _items.value.map { it ->
+        if (it.parentId == null) {
+            val newPage = when {
+                it.page == safeDel -> (safeDel - 1).coerceAtLeast(0)
+                it.page > safeDel -> it.page - 1
+                else -> it.page
+            }
+            if (newPage != it.page) {
+                val m = it.copy(page = newPage)
+                movedItems.add(m)
+                m
+            } else it
+        } else it
+    }
+    if (movedItems.isNotEmpty()) {
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(movedItems) }
+    }
+    val newCount = curCount - 1
+    val curHome = _settings.value.homePageIndex
+    val newHome = when {
+        curHome == safeDel -> (safeDel - 1).coerceAtLeast(0)
+        curHome > safeDel -> curHome - 1
+        else -> curHome
+    }.coerceIn(0, newCount - 1)
+    updateSettings(true) { it.copy(desktopPageCount = newCount, homePageIndex = newHome) }
+    if (currentDesktopPage.value >= newCount) currentDesktopPage.value = newCount - 1
+    showToast("Экран удалён")
 }
