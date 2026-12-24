@@ -381,12 +381,23 @@ fun DesktopScreen(
                 if (settings.showDock) {
                     OsDockBar(
                         settings = settings,
+                        dockItems = dockItems,
                         pinnedItems = pinnedItems,
                         runningExtraItems = runningExtraItems,
                         openWindowIds = openWindowIds,
                         tokens = tokens,
+                        hoveredDockSlot = hoveredDockSlot,
+                        onDockBoundsChanged = { dockRootBounds = it },
+                        onSlotBoundsChanged = { idx, rect -> dockSlotBounds[idx] = rect },
                         onItemClick = { vm.openItem(it.id) },
                         onItemLongClick = { DeviceStatsUtils.vibrate(context, 18); vm.actionSheetItemId.value = it.id },
+                        onEmptySlotClick = { slotIdx -> dockAddSlotIdx = slotIdx },
+                        onMoveDockSlot = { id, toSlot -> vm.moveItemToDockSlot(id, toSlot) },
+                        onDragDockToDesktop = { itemId, rootPos ->
+                            val nx = (rootPos.x / context.resources.displayMetrics.widthPixels.toFloat()).coerceIn(0f, 0.9f)
+                            val ny = (rootPos.y / context.resources.displayMetrics.heightPixels.toFloat()).coerceIn(0f, 0.8f)
+                            vm.moveDockItemToDesktop(itemId, nx, ny, pagerState.currentPage)
+                        },
                         onOpenAppDrawer = {
                             if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
                             vm.showAppDrawer.value = true

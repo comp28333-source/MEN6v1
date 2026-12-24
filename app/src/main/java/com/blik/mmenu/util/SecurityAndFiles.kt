@@ -15,6 +15,10 @@ import android.graphics.BitmapFactory
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
+import android.app.ActivityManager
+import android.content.IntentFilter
+import android.media.AudioManager
+import android.net.TrafficStats
 import android.os.BatteryManager
 import android.os.Build
 import android.os.VibrationEffect
@@ -157,8 +161,98 @@ object SystemBarsUtils {
     }
 }
 
+
+data class SystemLiveStatus(
+    val batteryPct: Int = 100,
+    val isCharging: Boolean = false,
+    val batteryTempC: Float = 0f,
+    val isOnline: Boolean = false,
+    val isWifi: Boolean = false,
+    val isCellular: Boolean = false,
+    val isAirplane: Boolean = false,
+    val isBluetoothOn: Boolean = false,
+    val ringerMode: Int = AudioManager.RINGER_MODE_NORMAL,
+    val freeRamMb: Int = 0
+)
+
 object DeviceStatsUtils {
     private const val CHANNEL_ID = "mmenu6_blocks_channel"
+
+
+    fun collectLiveStatus(context: Context): SystemLiveStatus {
+        var batPct = 100
+        var charging = false
+        var tempC = 0f
+        runCatching {
+            val batIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            if (batIntent != null) {
+                val lvl = batIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+                val scale = batIntent.getIntExtra(BatteryManager.EXTRA_SCALE, 100).coerceAtLeast(1)
+                if (lvl >= 0) batPct = ((lvl * 100f) / scale).roundToInt().coerceIn(0, 100)
+                val status = batIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+                val plugged = batIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
+                charging = status == BatteryManager.BATTERY_STATUS_CHARGING || plugged != 0
+                tempC = batIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) / 10f
+            } else {
+                batPct = getBatteryPercent(context)
+            }
+        }
+
+        var online = false
+        var wifi = false
+        var cellular = false
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val net = cm?.activeNetwork
+            val caps = if (net != null) cm.getNetworkCapabilities(net) else null
+            if (caps != null) {
+                online = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                wifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                cellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
+            }
+        }
+
+        val airplane = runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.AIRPLANE_MODE_ON, 0) != 0
+        }.getOrDefault(false)
+
+        val btOn = runCatching {
+            Settings.Global.getInt(context.contentResolver, Settings.Global.BLUETOOTH_ON, 0) != 0
+        }.getOrDefault(false)
+
+        val ringer = runCatching {
+            (context.getSystemService(Context.AUDIO_SERVICE) as AudioManager).ringerMode
+        }.getOrDefault(AudioManager.RINGER_MODE_NORMAL)
+
+        val freeRam = runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            (mi.availMem / (1024L * 1024L)).toInt()
+        }.getOrDefault(0)
+
+        return SystemLiveStatus(
+            batteryPct = batPct,
+            isCharging = charging,
+            batteryTempC = tempC,
+            isOnline = online,
+            isWifi = wifi,
+            isCellular = cellular,
+            isAirplane = airplane,
+            isBluetoothOn = btOn,
+            ringerMode = ringer,
+            freeRamMb = freeRam
+        )
+    }
+
+    fun formatNetSpeed(bytesPerSec: Long): String {
+        val b = bytesPerSec.coerceAtLeast(0L)
+        return when {
+            b < 1024L -> "${b}Б/с"
+            b < 1024L * 1024L -> "${b / 1024L}К/с"
+            else -> String.format("%.1fМ/с", b / (1024.0 * 1024.0))
+        }
+    }
 
     fun getBatteryPercent(context: Context): Int {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return 100

@@ -68,7 +68,8 @@ class DatabaseHelper(private val context: Context) :
                 span_rows INTEGER NOT NULL DEFAULT 2,
                 python_mode TEXT NOT NULL DEFAULT 'builtin',
                 keep_alive_bg INTEGER NOT NULL DEFAULT 0,
-                page INTEGER NOT NULL DEFAULT 0
+                page INTEGER NOT NULL DEFAULT 0,
+                dock_slot INTEGER NOT NULL DEFAULT -1
             )
         """.trimIndent())
 
@@ -83,6 +84,9 @@ class DatabaseHelper(private val context: Context) :
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 6) {
+            runCatching { db.execSQL("ALTER TABLE items ADD COLUMN dock_slot INTEGER NOT NULL DEFAULT -1") }
+        }
         if (oldVersion < 5) {
             runCatching { db.execSQL("ALTER TABLE items ADD COLUMN page INTEGER NOT NULL DEFAULT 0") }
         }
@@ -142,7 +146,7 @@ class DatabaseHelper(private val context: Context) :
             SELECT id, type, parent_id, title, icon, code, package_name, visible,
                    adapt_theme, fullscreen, locked, badge, status_text, pos_x, pos_y,
                    sort_order, last_opened_at, open_count, cat_settings_json,
-                   app_widget_id, span_cols, span_rows, python_mode, keep_alive_bg, page
+                   app_widget_id, span_cols, span_rows, python_mode, keep_alive_bg, page, dock_slot
             FROM items ORDER BY sort_order ASC
         """.trimIndent()
         readableDatabase.rawQuery(sql, null).use { c ->
@@ -178,7 +182,8 @@ class DatabaseHelper(private val context: Context) :
                         spanRows = c.getInt(21).coerceIn(1, 16),
                         pythonMode = c.getString(22) ?: "builtin",
                         keepAliveInBg = c.getInt(23) != 0,
-                        page = c.getInt(24).coerceAtLeast(0)
+                        page = c.getInt(24).coerceAtLeast(0),
+                        dockSlot = c.getInt(25)
                     )
                 )
             }
@@ -212,6 +217,7 @@ class DatabaseHelper(private val context: Context) :
         put("python_mode", item.pythonMode)
         put("keep_alive_bg", if (item.keepAliveInBg) 1 else 0)
         put("page", item.page)
+        put("dock_slot", item.dockSlot)
     }
 
 
@@ -221,7 +227,7 @@ class DatabaseHelper(private val context: Context) :
             SELECT id, type, parent_id, title, icon, '' AS code, package_name, visible,
                    adapt_theme, fullscreen, locked, badge, status_text, pos_x, pos_y,
                    sort_order, last_opened_at, open_count, cat_settings_json,
-                   app_widget_id, span_cols, span_rows, python_mode, keep_alive_bg, page
+                   app_widget_id, span_cols, span_rows, python_mode, keep_alive_bg, page, dock_slot
             FROM items ORDER BY sort_order ASC
         """.trimIndent()
         readableDatabase.rawQuery(sql, null).use { c ->
@@ -256,7 +262,8 @@ class DatabaseHelper(private val context: Context) :
                         spanRows = c.getInt(21).coerceIn(1, 16),
                         pythonMode = c.getString(22) ?: "builtin",
                         keepAliveInBg = c.getInt(23) != 0,
-                        page = c.getInt(24).coerceAtLeast(0)
+                        page = c.getInt(24).coerceAtLeast(0),
+                        dockSlot = c.getInt(25)
                     )
                 )
             }
@@ -295,6 +302,7 @@ class DatabaseHelper(private val context: Context) :
             put("python_mode", item.pythonMode)
             put("keep_alive_bg", if (item.keepAliveInBg) 1 else 0)
         put("page", item.page)
+        put("dock_slot", item.dockSlot)
         }
         val rowsUpdated = writableDatabase.update("items", cv, "id = ?", arrayOf(item.id))
         if (rowsUpdated == 0) {
@@ -483,6 +491,6 @@ class DatabaseHelper(private val context: Context) :
 
     companion object {
         private const val DB_NAME = "mmenu6.db"
-        private const val DB_VERSION = 5
+        private const val DB_VERSION = 6
     }
 }

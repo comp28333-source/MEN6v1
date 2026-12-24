@@ -454,7 +454,7 @@ private fun GeneralSettingsTab(
         }
 
         // ПОЛНОЦЕННЫЕ НАСТРОЙКИ ВЕРХНЕГО СТАТУС-БАРА
-        NeuSectionLabel("ВЕРХНИЙ СТАТУС-БАР", tokens)
+        NeuSectionLabel("ВЕРХНИЙ СТАТУС-БАР (ПОЛНАЯ НАСТРОЙКА)", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             NeuCheckRow("ПОКАЗЫВАТЬ СТАТУС-БАР", settings.showStatusBar, tokens) { v -> vm.updateSettings(true) { it.copy(showStatusBar = v) } }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -462,18 +462,25 @@ private fun GeneralSettingsTab(
                 NeuChoiceChip("Полоса", settings.statusBarStyle == "bar", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "bar") } }
                 NeuChoiceChip("Прозрач.", settings.statusBarStyle == "transparent", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "transparent") } }
             }
-            NeuSliderRow("НЕПРОЗРАЧНОСТЬ (0% = ПРОЗРАЧНЫЙ)", settings.statusBarOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(statusBarOpacity = v.roundToInt()) } }
-            NeuSliderRow("РАЗМЕР ШРИФТА СТАТУС-БАРА", settings.statusBarFontSize.toFloat(), 10f..16f, "SP", tokens) { v -> vm.updateSettings { it.copy(statusBarFontSize = v.roundToInt()) } }
+            NeuSliderRow("ПРОЗРАЧНОСТЬ (0% = ПОЛНОСТЬЮ ПРОЗРАЧ.)", settings.statusBarOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(statusBarOpacity = v.roundToInt()) } }
+            NeuSliderRow("ВЫСОТА СТАТУС-БАРА", settings.statusBarHeightDp.toFloat(), 22f..56f, "DP", tokens) { v -> vm.updateSettings { it.copy(statusBarHeightDp = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ШРИФТА И ИКОНОК", settings.statusBarFontSize.toFloat(), 9f..16f, "SP", tokens) { v -> vm.updateSettings { it.copy(statusBarFontSize = v.roundToInt()) } }
             NeuCheckRow("Часы", settings.statusBarShowClock, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowClock = v) } }
+            NeuCheckRow("Секунды в часах", settings.statusBarShowSeconds, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowSeconds = v) } }
             NeuCheckRow("Дата", settings.statusBarShowDate, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowDate = v) } }
-            NeuCheckRow("Индикатор сети", settings.statusBarShowNet, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowNet = v) } }
-            NeuCheckRow("Заряд батареи", settings.statusBarShowBattery, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBattery = v) } }
-            NeuCheckRow("Размер базы", settings.statusBarShowStorage, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowStorage = v) } }
-            NeuCheckRow("Открытые окна", settings.statusBarShowTasks, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTasks = v) } }
+            NeuCheckRow("Заряд аккумулятора (мигающая молния ⚡)", settings.statusBarShowBattery, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBattery = v) } }
+            NeuCheckRow("Режим звука (Звук / Вибро / Тишина)", settings.statusBarShowRinger, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowRinger = v) } }
+            NeuCheckRow("Wi-Fi статус", settings.statusBarShowWifi, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowWifi = v) } }
+            NeuCheckRow("Bluetooth статус", settings.statusBarShowBt, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBt = v) } }
+            NeuCheckRow("Мобильная сеть / Авиарежим", settings.statusBarShowMobile, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowMobile = v) } }
+            NeuCheckRow("Скорость интернета (↓ Загрузка / ↑ Выгрузка)", settings.statusBarShowSpeed, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowSpeed = v) } }
+            NeuCheckRow("Свободная память (RAM)", settings.statusBarShowRam, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowRam = v) } }
+            NeuCheckRow("Температура батареи (°C)", settings.statusBarShowTemp, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTemp = v) } }
+            NeuCheckRow("Размер базы данных", settings.statusBarShowStorage, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowStorage = v) } }
+            NeuCheckRow("Счётчик открытых окон ⧉", settings.statusBarShowTasks, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTasks = v) } }
         }
 
-        // ПОЛНОЦЕННЫЕ НАСТРОЙКИ НИЖНЕГО ДОКА
-        NeuSectionLabel("НИЖНИЙ ДОК", tokens)
+        NeuSectionLabel("НИЖНИЙ ДОК (СЕТКА И ИКОНКИ)", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             NeuCheckRow("ПОКАЗЫВАТЬ НИЖНИЙ ДОК", settings.showDock, tokens) { v -> vm.updateSettings(true) { it.copy(showDock = v) } }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
@@ -481,13 +488,16 @@ private fun GeneralSettingsTab(
                 NeuChoiceChip("Полоса", settings.dockStyle == "bar", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "bar") } }
                 NeuChoiceChip("Прозрач.", settings.dockStyle == "transparent", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "transparent") } }
             }
+            NeuSliderRow("СТОЛБЦОВ В ДОКЕ", settings.dockCols.toFloat(), 3f..8f, "", tokens) { v -> vm.updateSettings { it.copy(dockCols = v.roundToInt()) } }
+            NeuSliderRow("СТРОК В ДОКЕ", settings.dockRows.toFloat(), 1f..2f, "", tokens) { v -> vm.updateSettings { it.copy(dockRows = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 28f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
             NeuSliderRow("НЕПРОЗРАЧНОСТЬ ДОКА (0% = ПРОЗРАЧ.)", settings.dockOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(dockOpacity = v.roundToInt()) } }
-            NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 32f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
+            NeuCheckRow("Показывать подписи под иконками Дока", settings.dockShowLabels, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowLabels = v) } }
+            NeuCheckRow("Показывать пустые ячейки «+» для добавления", settings.dockShowEmptyAdd, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowEmptyAdd = v) } }
             NeuCheckRow("Показывать фоновые запущенные блоки", settings.dockShowRunning, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowRunning = v) } }
             NeuCheckRow("Показывать кнопку диспетчера окон ⧉", settings.dockShowTasksBtn, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowTasksBtn = v) } }
         }
 
-        // ТЕМЫ И РАСШИРЕННАЯ НАСТРОЙКА ЦВЕТОВ И ПРОЗРАЧНОСТИ (ДО 100%)
         NeuSectionLabel("ТЕМА ОФОРМЛЕНИЯ И КАСТОМНЫЕ ЦВЕТА", tokens)
         val themeEntries = remember { AppPresets.THEMES.entries.toList() }
         themeEntries.chunked(2).forEach { rowItems ->

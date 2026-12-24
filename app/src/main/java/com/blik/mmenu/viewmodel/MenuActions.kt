@@ -328,6 +328,7 @@ fun MenuViewModel.saveCategory(
             visible = true,
             locked = locked,
             page = if (parentId == null) currentDesktopPage.value else 0,
+            dockSlot = if (parentId == MenuViewModel.DOCK_PARENT_ID) (dockTargetSlot.value ?: findFreeDockSlot()) else -1,
             posX = px,
             posY = py,
             sortOrder = nextSort,
@@ -343,6 +344,7 @@ fun MenuViewModel.saveCategory(
         db.upsertItem(savedItem)
         refreshStorageStats()
     }
+    if (parentId == MenuViewModel.DOCK_PARENT_ID) dockTargetSlot.value = null
 }
 
 fun MenuViewModel.saveBlock(
@@ -400,6 +402,7 @@ fun MenuViewModel.saveBlock(
             locked = locked,
             keepAliveInBg = keepAliveInBg,
             page = if (parentId == null) currentDesktopPage.value else 0,
+            dockSlot = if (parentId == MenuViewModel.DOCK_PARENT_ID) (dockTargetSlot.value ?: findFreeDockSlot()) else -1,
             posX = px,
             posY = py,
             sortOrder = nextSort
@@ -414,6 +417,7 @@ fun MenuViewModel.saveBlock(
         db.upsertItem(savedItem)
         refreshStorageStats()
     }
+    if (parentId == MenuViewModel.DOCK_PARENT_ID) dockTargetSlot.value = null
     if (_openWindows.value.any { it.itemId == targetId }) {
         reloadBlockWindow(targetId)
     }
@@ -434,6 +438,7 @@ fun MenuViewModel.addAndroidApps(apps: List<com.blik.mmenu.model.InstalledAppInf
             packageName = app.packageName,
             visible = true,
             page = if (parentId == null) currentDesktopPage.value else 0,
+            dockSlot = if (parentId == MenuViewModel.DOCK_PARENT_ID) (dockTargetSlot.value ?: findFreeDockSlot()) else -1,
             posX = px,
             posY = py,
             sortOrder = nextSort++
@@ -446,6 +451,7 @@ fun MenuViewModel.addAndroidApps(apps: List<com.blik.mmenu.model.InstalledAppInf
         db.upsertItemsBatch(newItems)
         refreshStorageStats()
     }
+    if (parentId == MenuViewModel.DOCK_PARENT_ID) dockTargetSlot.value = null
     showToast(if (apps.size == 1) "Добавлено: ${apps.first().label}" else "Добавлено приложений: ${apps.size}")
 }
 
@@ -842,6 +848,7 @@ fun MenuViewModel.addSpecialShortcut(type: String, title: String, defaultVec: St
         icon = defaultVec,
         visible = true,
         page = if (parentId == null) currentDesktopPage.value else 0,
+            dockSlot = if (parentId == MenuViewModel.DOCK_PARENT_ID) (dockTargetSlot.value ?: findFreeDockSlot()) else -1,
             posX = px,
         posY = py,
         sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
@@ -966,6 +973,7 @@ fun MenuViewModel.savePythonBlock(
             visible = true,
             locked = locked,
             page = if (parentId == null) currentDesktopPage.value else 0,
+            dockSlot = if (parentId == MenuViewModel.DOCK_PARENT_ID) (dockTargetSlot.value ?: findFreeDockSlot()) else -1,
             posX = px,
             posY = py,
             sortOrder = nextSort
@@ -980,6 +988,7 @@ fun MenuViewModel.savePythonBlock(
         db.upsertItem(savedItem)
         refreshStorageStats()
     }
+    if (parentId == MenuViewModel.DOCK_PARENT_ID) dockTargetSlot.value = null
 }
 
 fun MenuViewModel.addAndroidAppAt(app: com.blik.mmenu.model.InstalledAppInfo, normX: Float, normY: Float) {

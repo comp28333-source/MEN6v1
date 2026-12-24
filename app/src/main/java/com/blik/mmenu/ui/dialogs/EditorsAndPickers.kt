@@ -80,7 +80,7 @@ fun CategoryParentSelector(
     }
 
     val flatOptions = remember(allItems, excluded) {
-        val out = mutableListOf<Pair<String?, String>>(null to "🏠 Главное меню (корень)")
+        val out = mutableListOf<Pair<String?, String>>(null to "🏠 Рабочий стол (корень)", MenuViewModel.DOCK_PARENT_ID to "📌 Нижний док")
         fun walk(pid: String?, depth: Int) {
             allItems.filter { it.type == "category" && it.parentId == pid && !excluded.contains(it.id) }.forEach { cat ->
                 val prefix = if (depth > 0) "  ".repeat(depth) + "↳ " else ""
