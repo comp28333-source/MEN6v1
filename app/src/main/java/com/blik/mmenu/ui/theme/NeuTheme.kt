@@ -18,7 +18,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.*
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -634,13 +634,13 @@ fun DesktopWallpaperLayer(
                             ViewGroup.LayoutParams.MATCH_PARENT
                         )
                         setBackgroundColor(tokens.bg.toArgb())
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        settings.useWideViewPort = true
-                        settings.loadWithOverviewMode = false
-                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        this.settings.javaScriptEnabled = true
+                        this.settings.domStorageEnabled = true
+                        this.settings.useWideViewPort = true
+                        this.settings.loadWithOverviewMode = false
+                        this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                            settings.safeBrowsingEnabled = false
+                            this.settings.safeBrowsingEnabled = false
                         }
                         webViewClient = WebViewClient()
                         loadDataWithBaseURL("https://mmenu6.local/", htmlSource, "text/html", "UTF-8", null)
