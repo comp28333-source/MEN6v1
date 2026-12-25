@@ -616,39 +616,41 @@ fun DesktopWallpaperLayer(
                 }
             }
 
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    WebView(ctx).apply {
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        setBackgroundColor(tokens.bg.toArgb())
-                        this.settings.javaScriptEnabled = true
-                        this.settings.domStorageEnabled = true
-                        this.settings.useWideViewPort = true
-                        this.settings.loadWithOverviewMode = false
-                        this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                            this.settings.safeBrowsingEnabled = false
-                        }
-                        webViewClient = WebViewClient()
-                        loadDataWithBaseURL("https://mmenu6.local/", htmlSource, "text/html", "UTF-8", null)
-                        wpWebView = this
+            key(htmlSource) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
+                            setBackgroundColor(tokens.bg.toArgb())
+                            this.settings.javaScriptEnabled = true
+                            this.settings.domStorageEnabled = true
+                            this.settings.useWideViewPort = true
+                            this.settings.loadWithOverviewMode = false
+                            this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                                this.settings.safeBrowsingEnabled = false
+                            }
+                            webViewClient = WebViewClient()
+                            loadDataWithBaseURL("https://mmenu6.local/", htmlSource, "text/html", "UTF-8", null)
+                            wpWebView = this
 
-                        var lastPush = 0L
-                        onRegisterPointerCallback { nx, ny, phase ->
-                            val now = System.currentTimeMillis()
-                            if (phase == "move" && now - lastPush < 32L) return@onRegisterPointerCallback
-                            lastPush = now
-                            post {
-                                evaluateJavascript("if(window.__wallpaperPointer) window.__wallpaperPointer($nx, $ny, '$phase');", null)
+                            var lastPush = 0L
+                            onRegisterPointerCallback { nx, ny, phase ->
+                                val now = System.currentTimeMillis()
+                                if (phase == "move" && now - lastPush < 32L) return@onRegisterPointerCallback
+                                lastPush = now
+                                post {
+                                    evaluateJavascript("if(window.__wallpaperPointer) window.__wallpaperPointer($nx, $ny, '$phase');", null)
+                                }
                             }
                         }
                     }
-                }
-            )
+                )
+            }
         } else if (wpKey == "custom" && settings.wallpaperImage.isNotBlank()) {
             val bmp = remember(settings.wallpaperImage) {
                 ImageAndFileUtils.decodeBase64ToImageBitmap(settings.wallpaperImage)
