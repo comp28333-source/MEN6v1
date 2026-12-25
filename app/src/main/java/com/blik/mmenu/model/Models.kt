@@ -19,6 +19,10 @@ data class MenuSettings(
     val neonStrength: Int = 100,
     val wallpaper: String = "none",
     val wallpaperImage: String = "",
+    val wallpaperVideoPath: String = "",
+    val wallpaperHtml3dPreset: String = "particles",
+    val wallpaperHtml3dCode: String = "",
+    val wallpaperInteractive3d: Boolean = true,
     val wallpaperDim: Int = 0,
     val glassOpacity: Int = 100,
     val folderOpacity: Int = 92,
@@ -282,6 +286,48 @@ object AppPresets {
         NeonPreset("red", "Красный", 350, Triple(255, 36, 72)),
         NeonPreset("green", "Зелёный", 145, Triple(0, 235, 115)),
         NeonPreset("custom", "Свой", 280, null)
+    )
+
+
+    val HTML3D_PRESETS: List<Triple<String, String, String>> = listOf(
+        Triple("particles", "3D Сеть", """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;overflow:hidden;background:#090d16;}canvas{display:block;width:100%;height:100%;}</style></head><body><canvas id="c"></canvas><script>
+const c=document.getElementById('c'),x=c.getContext('2d');let w,h,pts=[],mx=0.5,my=0.5,tx=0.5,ty=0.5;
+function rs(){w=c.width=innerWidth;h=c.height=innerHeight;}addEventListener('resize',rs);rs();
+for(let i=0;i<58;i++)pts.push({x:Math.random()*2-1,y:Math.random()*2-1,z:Math.random(),vx:(Math.random()-.5)*.004,vy:(Math.random()-.5)*.004});
+window.__wallpaperPointer=function(nx,ny){tx=nx;ty=ny;};
+function loop(){mx+=(tx-mx)*.07;my+=(ty-my)*.07;x.fillStyle='#090d16';x.fillRect(0,0,w,h);
+const cx=(mx-.5)*140,cy=(my-.5)*140;
+for(let i=0;i<pts.length;i++){let p=pts[i];p.x+=p.vx;p.y+=p.vy;p.z-=0.0025;if(p.z<=0.05)p.z=1;if(p.x<-1||p.x>1)p.vx*=-1;if(p.y<-1||p.y>1)p.vy*=-1;
+let k=1/(p.z*1.6),px=w/2+(p.x*w*0.55+cx)*k,py=h/2+(p.y*h*0.55+cy)*k;p._px=px;p._py=py;p._a=Math.max(0.1,1-p.z);
+x.fillStyle='rgba(56,189,248,'+p._a+')';x.beginPath();x.arc(px,py,2.2*k,0,6.28);x.fill();}
+for(let i=0;i<pts.length;i++)for(let j=i+1;j<pts.length;j++){let a=pts[i],b=pts[j],dx=a._px-b._px,dy=a._py-b._py,d=dx*dx+dy*dy;
+if(d<15000){x.strokeStyle='rgba(56,189,248,'+(0.28*(1-d/15000))+')';x.lineWidth=1;x.beginPath();x.moveTo(a._px,a._py);x.lineTo(b._px,b._py);x.stroke();}}
+requestAnimationFrame(loop);}loop();
+</script></body></html>"""),
+        Triple("waves", "3D Волны", """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;overflow:hidden;background:#0a0618;}canvas{display:block;width:100%;height:100%;}</style></head><body><canvas id="c"></canvas><script>
+const c=document.getElementById('c'),x=c.getContext('2d');let w,h,t=0,tx=0.5,ty=0.5;
+function rs(){w=c.width=innerWidth;h=c.height=innerHeight;}addEventListener('resize',rs);rs();
+window.__wallpaperPointer=function(nx,ny){tx=nx;ty=ny;};
+function loop(){t+=0.03;x.fillStyle='#0a0618';x.fillRect(0,0,w,h);
+const cols=18,rows=18,camY=ty*0.6+0.3,tilt=(tx-0.5)*0.5;
+for(let r=0;r<rows;r++){x.beginPath();let z=1+r*0.26,alpha=Math.max(0.08,1-r/rows);
+for(let i=0;i<=cols;i++){let nx=(i/cols-0.5)*2.4,ny=Math.sin(nx*3+t+r*0.45)*0.16+Math.cos(r*0.5-t)*0.08;
+let px=w/2+(nx+tilt*r*0.04)*w/z,py=h*camY+(0.55+ny)*h/z;if(i===0)x.moveTo(px,py);else x.lineTo(px,py);}
+x.strokeStyle='rgba(168,85,247,'+alpha+')';x.lineWidth=1.4;x.stroke();}
+requestAnimationFrame(loop);}loop();
+</script></body></html>"""),
+        Triple("starfield", "3D Космос", """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;height:100%;overflow:hidden;background:#040711;}canvas{display:block;width:100%;height:100%;}</style></head><body><canvas id="c"></canvas><script>
+const c=document.getElementById('c'),x=c.getContext('2d');let w,h,st=[],tx=0.5,ty=0.5;
+function rs(){w=c.width=innerWidth;h=c.height=innerHeight;}addEventListener('resize',rs);rs();
+for(let i=0;i<110;i++)st.push({x:(Math.random()-.5)*2,y:(Math.random()-.5)*2,z:Math.random()});
+window.__wallpaperPointer=function(nx,ny){tx=nx;ty=ny;};
+function loop(){x.fillStyle='rgba(4,7,17,0.35)';x.fillRect(0,0,w,h);
+const cx=w*tx,cy=h*ty;
+for(let s of st){s.z-=0.009;if(s.z<=0.02){s.x=(Math.random()-.5)*2;s.y=(Math.random()-.5)*2;s.z=1;}
+let px=cx+(s.x/s.z)*w*0.5,py=cy+(s.y/s.z)*h*0.5,sz=(1-s.z)*3.2;
+x.fillStyle='rgba(224,242,254,'+(1-s.z)+')';x.beginPath();x.arc(px,py,sz,0,6.28);x.fill();}
+requestAnimationFrame(loop);}loop();
+</script></body></html>""")
     )
 
     val WALLPAPERS = listOf(

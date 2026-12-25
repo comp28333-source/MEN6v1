@@ -36,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -140,6 +141,22 @@ fun DesktopScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .pointerInput(settings.wallpaper, settings.wallpaperInteractive3d) {
+                if (settings.wallpaper == "html3d" && settings.wallpaperInteractive3d) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            val ev = awaitPointerEvent(PointerEventPass.Initial)
+                            val ch = ev.changes.firstOrNull() ?: continue
+                            val w = size.width.toFloat().coerceAtLeast(1f)
+                            val h = size.height.toFloat().coerceAtLeast(1f)
+                            val nx = (ch.position.x / w).coerceIn(0f, 1f)
+                            val ny = (ch.position.y / h).coerceIn(0f, 1f)
+                            val phase = if (!ch.pressed) "up" else if (!ch.previousPressed) "down" else "move"
+                            vm.onWallpaperPointer?.invoke(nx, ny, phase)
+                        }
+                    }
+                }
+            }
             .pointerInput(settings.appDrawerSwipeUp, settings.swipeDownNotif) {
                 if (!settings.appDrawerSwipeUp && !settings.swipeDownNotif) return@pointerInput
                 var startedAtBottom = false

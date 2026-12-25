@@ -713,21 +713,6 @@ fun OsDockBar(
                             )
                         }
                     }
-                    if (settings.appDrawerDockBtn) {
-                        Box(
-                            modifier = Modifier
-                                .size(btnSize)
-                                .then(
-                                    if (noIconBg) Modifier
-                                    else Modifier.neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.6f, surfaceColor = surfColor)
-                                )
-                                .combinedClickable(onClick = onOpenAppDrawer, onLongClick = onDrawerBtnLongClick)
-                                .padding(if (noIconBg) 2.dp else 4.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            MenuItemIconBox(settings.appDrawerIcon, "drawer", "", if (noIconBg) btnSize * 0.85f else iconInnerSize, tokens, bareIcon = noIconBg)
-                        }
-                    }
                     if (settings.dockShowTasksBtn && openWindowIds.isNotEmpty()) {
                         Box(
                             modifier = Modifier

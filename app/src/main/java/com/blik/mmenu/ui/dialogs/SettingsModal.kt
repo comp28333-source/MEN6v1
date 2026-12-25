@@ -254,6 +254,10 @@ fun SettingsModal(
     pickedDrawerIconUrl: String?,
     onClearPickedDrawerIcon: () -> Unit,
     onPickWallpaper: () -> Unit,
+    onPickVideoWallpaper: () -> Unit,
+    onPickHtml3dFile: () -> Unit,
+    pickedHtml3dCode: String?,
+    onClearPickedHtml3d: () -> Unit,
     onPickDrawerIconPhoto: () -> Unit,
     onOpenExportFull: () -> Unit
 ) {
@@ -262,7 +266,7 @@ fun SettingsModal(
 
     LaunchedEffect(pickedDrawerIconUrl) {
         if (!pickedDrawerIconUrl.isNullOrBlank()) {
-            vm.updateSettings(true) { it.copy(appDrawerIcon = pickedDrawerIconUrl) }
+            vm.updateDrawerIconEverywhere(pickedDrawerIconUrl)
             onClearPickedDrawerIcon()
         }
     }
@@ -289,7 +293,7 @@ fun SettingsModal(
             0 -> GeneralSettingsTab(
                 vm = vm, settings = settings, tokens = tokens, activeCat = activeCat,
                 allItems = allItems, storageSizeLabel = storageSizeLabel,
-                onPickWallpaper = onPickWallpaper, onOpenExportFull = onOpenExportFull
+                onPickWallpaper = onPickWallpaper, onPickVideoWallpaper = onPickVideoWallpaper, onPickHtml3dFile = onPickHtml3dFile, pickedHtml3dCode = pickedHtml3dCode, onClearPickedHtml3d = onClearPickedHtml3d, onOpenExportFull = onOpenExportFull
             )
             1 -> StatusBarSettingsTab(vm = vm, settings = settings, tokens = tokens)
             2 -> DockSettingsTab(vm = vm, settings = settings, tokens = tokens, onPickDrawerIconPhoto = onPickDrawerIconPhoto)
@@ -307,6 +311,10 @@ private fun GeneralSettingsTab(
     allItems: List<MenuItem>,
     storageSizeLabel: String,
     onPickWallpaper: () -> Unit,
+    onPickVideoWallpaper: () -> Unit,
+    onPickHtml3dFile: () -> Unit,
+    pickedHtml3dCode: String?,
+    onClearPickedHtml3d: () -> Unit,
     onOpenExportFull: () -> Unit
 ) {
     val context = LocalContext.current
@@ -473,7 +481,62 @@ private fun GeneralSettingsTab(
                     }
                 }
             }
-            NeuActionPill("🖼 Загрузить свои обои", tokens, modifier = Modifier.fillMaxWidth(), onClick = onPickWallpaper)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("🖼 Фото-обои", tokens, modifier = Modifier.weight(1f), onClick = onPickWallpaper)
+                NeuActionPill("🎬 Видео (MP4)", tokens, isPrimary = settings.wallpaper == "video", modifier = Modifier.weight(1f), onClick = onPickVideoWallpaper)
+            }
+            NeuActionPill("🧊 Интерактивные 3D HTML обои", tokens, isPrimary = settings.wallpaper == "html3d", modifier = Modifier.fillMaxWidth()) {
+                vm.updateSettings(true) { it.copy(wallpaper = "html3d") }
+            }
+            if (settings.wallpaper == "html3d") {
+                var showHtml3dEditor by remember { mutableStateOf(false) }
+                var html3dDraft by remember(settings.wallpaperHtml3dCode) { mutableStateOf(settings.wallpaperHtml3dCode) }
+                LaunchedEffect(pickedHtml3dCode) {
+                    if (!pickedHtml3dCode.isNullOrBlank()) {
+                        html3dDraft = pickedHtml3dCode
+                        vm.updateSettings(true) { it.copy(wallpaper = "html3d", wallpaperHtml3dPreset = "custom", wallpaperHtml3dCode = pickedHtml3dCode) }
+                        onClearPickedHtml3d()
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    AppPresets.HTML3D_PRESETS.forEach { (k, lbl, _) ->
+                        NeuChoiceChip(lbl, settings.wallpaperHtml3dPreset == k, tokens, Modifier.weight(1f)) {
+                            vm.updateSettings(true) { it.copy(wallpaper = "html3d", wallpaperHtml3dPreset = k) }
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    NeuChoiceChip("Свой HTML", settings.wallpaperHtml3dPreset == "custom", tokens, Modifier.weight(1f)) {
+                        showHtml3dEditor = true
+                    }
+                    NeuActionPill("📁 .html", tokens, onClick = onPickHtml3dFile)
+                }
+                NeuCheckRow("Интерактивная реакция 3D-обоев на касания", settings.wallpaperInteractive3d, tokens) { v ->
+                    vm.updateSettings(true) { it.copy(wallpaperInteractive3d = v) }
+                }
+                if (showHtml3dEditor) {
+                    NeuModalDialog("КОД 3D HTML ОБОЕВ", tokens, wide = true, onDismiss = { showHtml3dEditor = false }) {
+                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 280.dp).neuInset(tokens).padding(10.dp)) {
+                                BasicTextField(
+                                    value = html3dDraft,
+                                    onValueChange = { html3dDraft = it },
+                                    textStyle = TextStyle(color = tokens.text, fontSize = 12.sp, fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace),
+                                    cursorBrush = SolidColor(tokens.accent),
+                                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                NeuActionPill("ПРИМЕНИТЬ", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                                    vm.updateSettings(true) { it.copy(wallpaper = "html3d", wallpaperHtml3dPreset = "custom", wallpaperHtml3dCode = html3dDraft) }
+                                    showHtml3dEditor = false
+                                }
+                                NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f)) { showHtml3dEditor = false }
+                            }
+                        }
+                    }
+                }
+            }
             NeuSliderRow("НЕПРОЗРАЧНОСТЬ ИКОНОК И ПАНЕЛЕЙ", settings.glassOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(glassOpacity = v.roundToInt()) } }
             NeuSliderRow("НЕПРОЗРАЧНОСТЬ ОКОН ПАПОК", settings.folderOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(folderOpacity = v.roundToInt()) } }
             NeuSliderRow("ЗАТЕМНЕНИЕ ОБОЕВ", settings.wallpaperDim.toFloat(), 0f..75f, "%", tokens) { v -> vm.updateSettings { it.copy(wallpaperDim = v.roundToInt()) } }
@@ -716,7 +779,7 @@ private fun DockSettingsTab(
         NeuSectionLabel("ЯРЛЫК И МЕНЮ ВСЕХ ПРИЛОЖЕНИЙ (APP DRAWER)", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NeuCheckRow("СВАЙП СНИЗУ ВВЕРХ ДЛЯ ОТКРЫТИЯ", settings.appDrawerSwipeUp, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerSwipeUp = v) } }
-            NeuCheckRow("КНОПКА ПРИЛОЖЕНИЙ В ДОКЕ", settings.appDrawerDockBtn, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerDockBtn = v) } }
+            NeuCheckRow("КНОПКА ПРИЛОЖЕНИЙ (ПЕРЕМЕЩАЕМАЯ В ДОКЕ/НА СТОЛЕ)", settings.appDrawerDockBtn, tokens) { v -> vm.setAppDrawerButtonVisible(v) }
             NeuCheckRow("АВТОДОБАВЛЕНИЕ НОВЫХ ПРИЛОЖЕНИЙ НА СТОЛ", settings.autoAddNewApps, tokens) { v -> vm.updateSettings(true) { it.copy(autoAddNewApps = v) } }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 50.dp, tokens, bareIcon = settings.dockNoIconBg)
@@ -726,12 +789,12 @@ private fun DockSettingsTab(
                         NeuActionPill("🖼 Фото", tokens, modifier = Modifier.weight(1f), onClick = onPickDrawerIconPhoto)
                         NeuActionPill("Сброс", tokens) {
                             drawerIconInput = ""
-                            vm.updateSettings(true) { it.copy(appDrawerIcon = "") }
+                            vm.updateDrawerIconEverywhere("")
                         }
                     }
                     NeuInputField(drawerIconInput, { v ->
                         drawerIconInput = v
-                        vm.updateSettings(true) { it.copy(appDrawerIcon = v.trim()) }
+                        vm.updateDrawerIconEverywhere(v.trim())
                     }, "URL, <svg> или эмодзи", tokens)
                 }
             }
@@ -743,7 +806,7 @@ private fun DockSettingsTab(
     if (showDrawerSvgPicker) {
         IconPickerDialog(tokens = tokens, onDismiss = { showDrawerSvgPicker = false }) { chosenVec ->
             drawerIconInput = chosenVec
-            vm.updateSettings(true) { it.copy(appDrawerIcon = chosenVec) }
+            vm.updateDrawerIconEverywhere(chosenVec)
             showDrawerSvgPicker = false
         }
     }

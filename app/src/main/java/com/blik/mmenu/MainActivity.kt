@@ -148,11 +148,13 @@ class MainActivity : FragmentActivity() {
 
     override fun onStart() {
         super.onStart()
+        vm.isWallpaperPaused.value = false
         runCatching { appWidgetHost.startListening() }
     }
 
     override fun onStop() {
         super.onStop()
+        vm.isWallpaperPaused.value = true
         runCatching { appWidgetHost.stopListening() }
         vm.onAppBackgrounded()
     }
@@ -276,6 +278,7 @@ class MainActivity : FragmentActivity() {
         val installedWidgets by vm.installedWidgets.collectAsState()
         val widgetsLoading by vm.widgetsLoading.collectAsState()
         val isImporting by vm.isImporting.collectAsState()
+        val isBgPaused by vm.isWallpaperPaused.collectAsState()
         val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
         val unreadCounts by BlNotificationListenerService.unreadByPackage.collectAsState()
 
@@ -318,6 +321,7 @@ class MainActivity : FragmentActivity() {
         var pickedDrawerIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedPyIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
+        var pickedHtml3dCode by remember { mutableStateOf<String?>(null) }
         var pickedPyContent by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedImportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
@@ -334,7 +338,7 @@ class MainActivity : FragmentActivity() {
         }
         LaunchedEffect(pickedDrawerIconUrl) {
             if (!pickedDrawerIconUrl.isNullOrBlank()) {
-                vm.updateSettings(true) { it.copy(appDrawerIcon = pickedDrawerIconUrl!!) }
+                vm.updateDrawerIconEverywhere(pickedDrawerIconUrl!!)
                 pickedDrawerIconUrl = null
             }
         }
@@ -400,6 +404,33 @@ class MainActivity : FragmentActivity() {
                     pendingWidget = null
                     runCatching { appWidgetHost.deleteAppWidgetId(wId) }
                     vm.showToast("Не удалось добавить виджет")
+                }
+            }
+        }
+
+        val videoWallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri != null) {
+                vm.showToast("Копирование видео...")
+                scope.launch(Dispatchers.IO) {
+                    val vPath = ImageAndFileUtils.saveVideoUriToMediaFile(this@MainActivity, uri)
+                    withContext(Dispatchers.Main) {
+                        if (vPath != null) {
+                            vm.updateSettings(true) { it.copy(wallpaperVideoPath = vPath, wallpaper = "video") }
+                            vm.showToast("Видеообои установлены")
+                        } else vm.showToast("Не удалось загрузить видео")
+                    }
+                }
+            }
+        }
+
+        val html3dWallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+            if (uri != null) {
+                scope.launch(Dispatchers.IO) {
+                    val txt = ImageAndFileUtils.readTextFromUri(this@MainActivity, uri)
+                    withContext(Dispatchers.Main) {
+                        if (!txt.isNullOrBlank()) { pickedHtml3dCode = txt; vm.showToast("3D HTML загружен") }
+                        else vm.showToast("Ошибка чтения файла")
+                    }
                 }
             }
         }
@@ -569,7 +600,13 @@ class MainActivity : FragmentActivity() {
 
         ProvideNeuTheme(tokens) {
             Box(modifier = Modifier.fillMaxSize().imePadding()) {
-                DesktopWallpaperLayer(settings = settings, tokens = tokens)
+                val wpEffectivePaused = isBgPaused || isWorkspaceOpen || showAppDrawer || isLockedScreen || activePythonItemId != null
+                DesktopWallpaperLayer(
+                    settings = settings,
+                    tokens = tokens,
+                    isPaused = wpEffectivePaused,
+                    onRegisterPointerCallback = { cb -> vm.onWallpaperPointer = cb }
+                )
 
                 DesktopScreen(
                     vm = vm,
@@ -634,6 +671,10 @@ class MainActivity : FragmentActivity() {
                         storageSizeLabel = storageSizeLabel, pickedDrawerIconUrl = pickedDrawerIconUrl,
                         onClearPickedDrawerIcon = { pickedDrawerIconUrl = null },
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
+                        onPickVideoWallpaper = { videoWallpaperPicker.launch("video/*") },
+                        onPickHtml3dFile = { html3dWallpaperPicker.launch(arrayOf("text/html", "text/plain", "*/*")) },
+                        pickedHtml3dCode = pickedHtml3dCode,
+                        onClearPickedHtml3d = { pickedHtml3dCode = null },
                         onPickDrawerIconPhoto = { iconPickTarget = "drawer"; iconPhotoPicker.launch("image/*") },
                         onOpenExportFull = openFullExport
                     )

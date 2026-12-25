@@ -1162,3 +1162,44 @@ fun MenuViewModel.findFreeDockSlot(): Int {
     val used = _items.value.filter { it.visible && it.parentId == MenuViewModel.DOCK_PARENT_ID }.map { it.dockSlot }.toSet()
     return (0 until maxSlots).firstOrNull { !used.contains(it) } ?: 0
 }
+
+
+fun MenuViewModel.setAppDrawerButtonVisible(enabled: Boolean) {
+    updateSettings(true) { it.copy(appDrawerDockBtn = enabled) }
+    val existing = _items.value.find { it.id == "builtin_drawer" } ?: _items.value.find { it.type == "drawer" }
+    if (enabled) {
+        if (existing == null) {
+            val slot = findFreeDockSlot()
+            val item = MenuItem(
+                id = "builtin_drawer",
+                type = "drawer",
+                parentId = MenuViewModel.DOCK_PARENT_ID,
+                dockSlot = slot,
+                title = "ПРИЛОЖЕНИЯ",
+                icon = _settings.value.appDrawerIcon,
+                visible = true,
+                sortOrder = (_items.value.maxOfOrNull { it.sortOrder } ?: 0) + 1
+            )
+            _items.value = _items.value + item
+            viewModelScope.launch(Dispatchers.IO) { db.upsertItem(item) }
+        } else if (!existing.visible) {
+            val upd = existing.copy(visible = true)
+            _items.value = _items.value.map { if (it.id == upd.id) upd else it }
+            viewModelScope.launch(Dispatchers.IO) { db.upsertItem(upd) }
+        }
+    } else if (existing != null && existing.parentId == MenuViewModel.DOCK_PARENT_ID) {
+        val upd = existing.copy(visible = false)
+        _items.value = _items.value.map { if (it.id == upd.id) upd else it }
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItem(upd) }
+    }
+}
+
+fun MenuViewModel.updateDrawerIconEverywhere(newIcon: String) {
+    updateSettings(true) { it.copy(appDrawerIcon = newIcon) }
+    val target = _items.value.find { it.id == "builtin_drawer" } ?: _items.value.find { it.type == "drawer" }
+    if (target != null) {
+        val upd = target.copy(icon = newIcon)
+        _items.value = _items.value.map { if (it.id == upd.id) upd else it }
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItem(upd) }
+    }
+}

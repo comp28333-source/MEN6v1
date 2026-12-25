@@ -405,6 +405,21 @@ object ImageAndFileUtils {
         }.getOrNull()
     }
 
+
+    fun saveVideoUriToMediaFile(context: Context, uri: Uri): String? {
+        return runCatching {
+            val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }
+            mediaDir.listFiles { f -> f.name.startsWith("wallpaper_vid_") }?.forEach { it.delete() }
+            val outFile = java.io.File(mediaDir, "wallpaper_vid_${System.currentTimeMillis()}.mp4")
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                outFile.outputStream().use { output ->
+                    input.copyTo(output, 65536)
+                }
+            }
+            if (outFile.exists() && outFile.length() > 0) outFile.absolutePath else null
+        }.getOrNull()
+    }
+
     fun saveImageUriToMediaFile(context: Context, uri: Uri, maxDim: Int, useJpeg: Boolean): String? {
         return runCatching {
             val mediaDir = java.io.File(context.filesDir, "media").apply { mkdirs() }

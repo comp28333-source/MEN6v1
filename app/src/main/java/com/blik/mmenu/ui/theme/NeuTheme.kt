@@ -1,6 +1,16 @@
 package com.blik.mmenu.ui.theme
 
+import android.annotation.SuppressLint
 import android.graphics.BlurMaskFilter
+import android.graphics.Matrix
+import android.graphics.SurfaceTexture
+import android.media.MediaPlayer
+import android.view.Surface
+import android.view.TextureView
+import android.view.ViewGroup
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -30,7 +40,10 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.Dp
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.blik.mmenu.model.AppPresets
 import com.blik.mmenu.model.EffectiveSettings
 import com.blik.mmenu.model.MenuSettings
@@ -496,15 +509,156 @@ fun Modifier.neuInset(
     }
     .border(1.dp, tokens.borderColor, RoundedCornerShape(cornerRadius))
 
+@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun DesktopWallpaperLayer(
     settings: MenuSettings,
     tokens: NeuThemeTokens,
+    isPaused: Boolean = false,
+    onRegisterPointerCallback: (((Float, Float, String) -> Unit)?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize().background(tokens.bg)) {
         val wpKey = settings.wallpaper
-        if (wpKey == "custom" && settings.wallpaperImage.isNotBlank()) {
+        if (wpKey == "video" && settings.wallpaperVideoPath.isNotBlank()) {
+            val videoPath = settings.wallpaperVideoPath
+            var playerRef by remember(videoPath) { mutableStateOf<MediaPlayer?>(null) }
+
+            LaunchedEffect(isPaused, playerRef) {
+                val mp = playerRef ?: return@LaunchedEffect
+                runCatching {
+                    if (isPaused) {
+                        if (mp.isPlaying) mp.pause()
+                    } else {
+                        if (!mp.isPlaying) mp.start()
+                    }
+                }
+            }
+
+            DisposableEffect(videoPath) {
+                onDispose {
+                    runCatching { playerRef?.stop() }
+                    runCatching { playerRef?.release() }
+                    playerRef = null
+                    onRegisterPointerCallback(null)
+                }
+            }
+
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    fun applyCrop(tv: TextureView, vw: Int, vh: Int) {
+                        if (vw <= 0 || vh <= 0 || tv.width <= 0 || tv.height <= 0) return
+                        val vr = vw.toFloat() / vh.toFloat()
+                        val sr = tv.width.toFloat() / tv.height.toFloat()
+                        val sx = if (vr > sr) vr / sr else 1f
+                        val sy = if (vr > sr) 1f else sr / vr
+                        val m = Matrix()
+                        m.setScale(sx, sy, tv.width / 2f, tv.height / 2f)
+                        tv.setTransform(m)
+                    }
+
+                    TextureView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
+                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
+                                runCatching {
+                                    val mp = MediaPlayer().apply {
+                                        setDataSource(videoPath)
+                                        setSurface(Surface(st))
+                                        isLooping = true
+                                        setVolume(0f, 0f)
+                                        setOnPreparedListener { prepared ->
+                                            applyCrop(this@apply, prepared.videoWidth, prepared.videoHeight)
+                                            if (!isPaused) prepared.start()
+                                        }
+                                        setOnVideoSizeChangedListener { _, vw, vh ->
+                                            applyCrop(this@apply, vw, vh)
+                                        }
+                                        prepareAsync()
+                                    }
+                                    playerRef = mp
+                                }
+                            }
+                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
+                                playerRef?.let { mp ->
+                                    runCatching { applyCrop(this@apply, mp.videoWidth, mp.videoHeight) }
+                                }
+                            }
+                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
+                                runCatching { playerRef?.release() }
+                                playerRef = null
+                                return true
+                            }
+                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+                        }
+                    }
+                }
+            )
+        } else if (wpKey == "html3d") {
+            val htmlSource = remember(settings.wallpaperHtml3dPreset, settings.wallpaperHtml3dCode) {
+                if (settings.wallpaperHtml3dPreset == "custom" && settings.wallpaperHtml3dCode.isNotBlank()) {
+                    settings.wallpaperHtml3dCode
+                } else {
+                    AppPresets.HTML3D_PRESETS.find { it.first == settings.wallpaperHtml3dPreset }?.third
+                        ?: AppPresets.HTML3D_PRESETS.first().third
+                }
+            }
+            var wpWebView by remember(htmlSource) { mutableStateOf<WebView?>(null) }
+
+            LaunchedEffect(isPaused, wpWebView) {
+                val wv = wpWebView ?: return@LaunchedEffect
+                if (isPaused) wv.onPause() else wv.onResume()
+            }
+
+            DisposableEffect(htmlSource) {
+                onDispose {
+                    onRegisterPointerCallback(null)
+                    wpWebView?.let { wv ->
+                        wv.stopLoading()
+                        wv.destroy()
+                    }
+                    wpWebView = null
+                }
+            }
+
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        layoutParams = ViewGroup.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                        setBackgroundColor(tokens.bg.toArgb())
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.useWideViewPort = true
+                        settings.loadWithOverviewMode = false
+                        settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                            settings.safeBrowsingEnabled = false
+                        }
+                        webViewClient = WebViewClient()
+                        loadDataWithBaseURL("https://mmenu6.local/", htmlSource, "text/html", "UTF-8", null)
+                        wpWebView = this
+
+                        var lastPush = 0L
+                        onRegisterPointerCallback { nx, ny, phase ->
+                            val now = System.currentTimeMillis()
+                            if (phase == "move" && now - lastPush < 32L) return@onRegisterPointerCallback
+                            lastPush = now
+                            post {
+                                evaluateJavascript("if(window.__wallpaperPointer) window.__wallpaperPointer($nx, $ny, '$phase');", null)
+                            }
+                        }
+                    }
+                }
+            )
+        } else if (wpKey == "custom" && settings.wallpaperImage.isNotBlank()) {
             val bmp = remember(settings.wallpaperImage) {
                 ImageAndFileUtils.decodeBase64ToImageBitmap(settings.wallpaperImage)
             }

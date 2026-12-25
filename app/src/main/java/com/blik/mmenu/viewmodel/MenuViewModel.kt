@@ -49,6 +49,8 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     val currentDesktopPage = MutableStateFlow(0)
     val dockTargetSlot = MutableStateFlow<Int?>(null)
+    val isWallpaperPaused = MutableStateFlow(false)
+    var onWallpaperPointer: ((Float, Float, String) -> Unit)? = null
 
     internal val _passwordHash = MutableStateFlow("")
     val passwordHash: StateFlow<String> = _passwordHash.asStateFlow()
@@ -173,7 +175,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
             _settings.value = loadedSettings
             currentDesktopPage.value = loadedSettings.homePageIndex.coerceIn(0, (loadedSettings.desktopPageCount - 1).coerceAtLeast(0))
-            val finalItems = if (loadedItems.isEmpty()) {
+            val baseList = if (loadedItems.isEmpty()) {
                 val settingsShortcut = MenuItem(
                     id = "builtin_settings",
                     type = "settings",
@@ -185,8 +187,28 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
                     sortOrder = 0
                 )
                 db.upsertItem(settingsShortcut)
-                listOf(settingsShortcut)
-            } else loadedItems
+                mutableListOf(settingsShortcut)
+            } else loadedItems.toMutableList()
+
+            if (loadedSettings.appDrawerDockBtn && baseList.none { it.type == "drawer" }) {
+                val lastDockSlot = (loadedSettings.dockCols.coerceIn(3, 8) - 1)
+                val usedSlots = baseList.filter { it.parentId == DOCK_PARENT_ID }.map { it.dockSlot }.toSet()
+                val freeSlot = if (!usedSlots.contains(lastDockSlot)) lastDockSlot
+                else (0 until (loadedSettings.dockCols * loadedSettings.dockRows)).firstOrNull { !usedSlots.contains(it) } ?: 0
+                val drawerItem = MenuItem(
+                    id = "builtin_drawer",
+                    type = "drawer",
+                    parentId = DOCK_PARENT_ID,
+                    dockSlot = freeSlot,
+                    title = "ПРИЛОЖЕНИЯ",
+                    icon = loadedSettings.appDrawerIcon,
+                    visible = true,
+                    sortOrder = (baseList.maxOfOrNull { it.sortOrder } ?: 0) + 1
+                )
+                db.upsertItem(drawerItem)
+                baseList.add(drawerItem)
+            }
+            val finalItems = baseList
             _items.value = finalItems
             _passwordHash.value = loadedPwd
             _sharedData.value = loadedShared
