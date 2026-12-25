@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.blik.mmenu.model.AppPresets
+import com.blik.mmenu.model.ThemePalette
 import com.blik.mmenu.model.CustomThemePack
 import com.blik.mmenu.model.EffectiveSettings
 import com.blik.mmenu.model.MenuSettings
