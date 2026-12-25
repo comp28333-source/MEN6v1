@@ -579,6 +579,7 @@ private fun FreeLauncherCanvas(
     var hoveredFolderId by remember { mutableStateOf<String?>(null) }
     val edgeMarginPx = with(density) { 28.dp.toPx() }
 
+    var canvasRootTopLeft by remember { mutableStateOf(Offset.Zero) }
     BoxWithConstraints(modifier = Modifier.fillMaxSize().onGloballyPositioned { canvasRootTopLeft = it.boundsInRoot().topLeft }) {
         val canvasW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val canvasH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
@@ -652,7 +653,6 @@ private fun FreeLauncherCanvas(
             coords
         }
 
-        var canvasRootTopLeft by remember { mutableStateOf(Offset.Zero) }
         val curCanvasTopLeft by rememberUpdatedState(canvasRootTopLeft)
         val curDockBounds by rememberUpdatedState(dockRootBounds)
         val curDockSlotBounds by rememberUpdatedState(dockSlotBounds)
