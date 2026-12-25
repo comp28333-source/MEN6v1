@@ -3,10 +3,14 @@ package com.blik.mmenu.ui.theme
 import android.annotation.SuppressLint
 import android.graphics.BlurMaskFilter
 import android.graphics.Matrix
-import android.graphics.SurfaceTexture
-import android.media.MediaPlayer
-import android.view.Surface
+import android.net.Uri
 import android.view.TextureView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
+import java.io.File
 import android.view.ViewGroup
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -522,83 +526,69 @@ fun DesktopWallpaperLayer(
         val wpKey = settings.wallpaper
         if (wpKey == "video" && settings.wallpaperVideoPath.isNotBlank()) {
             val videoPath = settings.wallpaperVideoPath
-            var playerRef by remember(videoPath) { mutableStateOf<MediaPlayer?>(null) }
+            var playerRef by remember(videoPath) { mutableStateOf<ExoPlayer?>(null) }
 
             LaunchedEffect(isPaused, playerRef) {
-                val mp = playerRef ?: return@LaunchedEffect
-                runCatching {
-                    if (isPaused) {
-                        if (mp.isPlaying) mp.pause()
-                    } else {
-                        if (!mp.isPlaying) mp.start()
-                    }
+                playerRef?.let { p ->
+                    p.playWhenReady = !isPaused
                 }
             }
 
             DisposableEffect(videoPath) {
                 onDispose {
-                    runCatching { playerRef?.stop() }
-                    runCatching { playerRef?.release() }
+                    playerRef?.release()
                     playerRef = null
                     onRegisterPointerCallback(null)
                 }
             }
 
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { ctx ->
-                    fun applyCrop(tv: TextureView, vw: Int, vh: Int) {
-                        if (vw <= 0 || vh <= 0 || tv.width <= 0 || tv.height <= 0) return
-                        val vr = vw.toFloat() / vh.toFloat()
-                        val sr = tv.width.toFloat() / tv.height.toFloat()
-                        val sx = if (vr > sr) vr / sr else 1f
-                        val sy = if (vr > sr) 1f else sr / vr
-                        val m = Matrix()
-                        m.setScale(sx, sy, tv.width / 2f, tv.height / 2f)
-                        tv.setTransform(m)
-                    }
-
-                    TextureView(ctx).apply {
-                        val tv = this
-                        layoutParams = ViewGroup.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT,
-                            ViewGroup.LayoutParams.MATCH_PARENT
-                        )
-                        surfaceTextureListener = object : TextureView.SurfaceTextureListener {
-                            override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                                runCatching {
-                                    val mp = MediaPlayer().apply {
-                                        setDataSource(videoPath)
-                                        setSurface(Surface(st))
-                                        isLooping = true
-                                        setVolume(0f, 0f)
-                                        setOnPreparedListener { prepared ->
-                                            applyCrop(tv, prepared.videoWidth, prepared.videoHeight)
-                                            if (!isPaused) prepared.start()
-                                        }
-                                        setOnVideoSizeChangedListener { _, vw, vh ->
-                                            applyCrop(tv, vw, vh)
-                                        }
-                                        prepareAsync()
-                                    }
-                                    playerRef = mp
-                                }
-                            }
-                            override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
-                                playerRef?.let { mp ->
-                                    runCatching { applyCrop(tv, mp.videoWidth, mp.videoHeight) }
-                                }
-                            }
-                            override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                                runCatching { playerRef?.release() }
-                                playerRef = null
-                                return true
-                            }
-                            override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
+            key(videoPath) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        val tv = TextureView(ctx).apply {
+                            layoutParams = ViewGroup.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.MATCH_PARENT
+                            )
                         }
+
+                        fun applyCrop(vw: Int, vh: Int) {
+                            if (vw <= 0 || vh <= 0 || tv.width <= 0 || tv.height <= 0) return
+                            val vr = vw.toFloat() / vh.toFloat()
+                            val sr = tv.width.toFloat() / tv.height.toFloat()
+                            val sx = if (vr > sr) vr / sr else 1f
+                            val sy = if (vr > sr) 1f else sr / vr
+                            val m = Matrix()
+                            m.setScale(sx, sy, tv.width / 2f, tv.height / 2f)
+                            tv.setTransform(m)
+                        }
+
+                        val exo = ExoPlayer.Builder(ctx).build().apply {
+                            repeatMode = Player.REPEAT_MODE_ONE
+                            volume = 0f
+                            trackSelectionParameters = trackSelectionParameters.buildUpon()
+                                .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+                                .build()
+                            setVideoTextureView(tv)
+                            addListener(object : Player.Listener {
+                                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                                    applyCrop(videoSize.width, videoSize.height)
+                                }
+                            })
+                            setMediaItem(MediaItem.fromUri(Uri.fromFile(File(videoPath))))
+                            prepare()
+                            playWhenReady = !isPaused
+                        }
+                        tv.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                            val vs = exo.videoSize
+                            applyCrop(vs.width, vs.height)
+                        }
+                        playerRef = exo
+                        tv
                     }
-                }
-            )
+                )
+            }
         } else if (wpKey == "html3d") {
             val htmlSource = remember(settings.wallpaperHtml3dPreset, settings.wallpaperHtml3dCode) {
                 if (settings.wallpaperHtml3dPreset == "custom" && settings.wallpaperHtml3dCode.isNotBlank()) {
