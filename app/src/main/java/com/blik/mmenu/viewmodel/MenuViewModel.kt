@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.blik.mmenu.data.DatabaseHelper
 import com.blik.mmenu.model.AppPresets
+import com.blik.mmenu.model.CustomThemePack
 import com.blik.mmenu.model.EffectiveSettings
 import com.blik.mmenu.model.InstalledAppInfo
 import com.blik.mmenu.model.MenuItem
@@ -56,6 +57,8 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val passwordHash: StateFlow<String> = _passwordHash.asStateFlow()
 
     internal val _sharedData = MutableStateFlow<Map<String, String>>(emptyMap())
+    internal val _importedThemes = MutableStateFlow<List<CustomThemePack>>(emptyList())
+    val importedThemes: StateFlow<List<CustomThemePack>> = _importedThemes.asStateFlow()
     val sharedData: StateFlow<Map<String, String>> = _sharedData.asStateFlow()
 
     internal val _unlockedVaultIds = MutableStateFlow<Set<String>>(emptySet())
@@ -162,8 +165,11 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         }.stateIn(viewModelScope, SharingStarted.Eagerly, computeEffective(MenuSettings(), null))
 
     val tokens: StateFlow<NeuThemeTokens> =
-        combine(effectiveSettings, _settings) { eff, _ ->
-            resolveThemeTokens(eff)
+        combine(effectiveSettings, _settings, _importedThemes) { eff, s, packs ->
+            val pack = if (eff.theme == "imported" && s.activeCustomThemeId.isNotBlank()) {
+                packs.find { it.id == s.activeCustomThemeId }
+            } else null
+            resolveThemeTokens(eff, pack)
         }.stateIn(viewModelScope, SharingStarted.Eagerly, resolveThemeTokens(computeEffective(MenuSettings(), null)))
 
     init {
@@ -172,6 +178,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             val loadedItems = normalizeItems(db.loadItemsMetadata())
             val loadedPwd = db.loadPasswordHash()
             val loadedShared = db.loadSharedData()
+            _importedThemes.value = db.loadImportedThemes()
 
             _settings.value = loadedSettings
             currentDesktopPage.value = loadedSettings.homePageIndex.coerceIn(0, (loadedSettings.desktopPageCount - 1).coerceAtLeast(0))
@@ -236,7 +243,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         if (cat == null) {
             return EffectiveSettings(
                 base = base,
-                theme = if (AppPresets.THEMES.containsKey(base.theme)) base.theme else "dark",
+                theme = if (base.theme == "imported" || AppPresets.THEMES.containsKey(base.theme)) base.theme else "dark",
                 accent = base.accent,
                 activeStyle = base.menuStyle.ifBlank { "free" },
                 iconSize = base.iconSize,

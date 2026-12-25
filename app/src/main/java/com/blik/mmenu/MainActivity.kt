@@ -199,6 +199,10 @@ class MainActivity : FragmentActivity() {
 
         if (intent?.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
             val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+            if (sharedText.contains("\"blLauncherTheme\"")) {
+                vm.importRawContent(sharedText, null)
+                return
+            }
             vm.editingBlockId.value = null
             vm.blockEditorParentId.value = vm.getActiveCategory()?.id
             vm.prefillBlockCode.value = if (sharedText.trim().startsWith("http")) {

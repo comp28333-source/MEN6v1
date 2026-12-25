@@ -7,6 +7,7 @@ import android.database.sqlite.SQLiteOpenHelper
 import com.blik.mmenu.model.BackupPayload
 import com.blik.mmenu.model.BlockDataPayload
 import com.blik.mmenu.model.CategorySettings
+import com.blik.mmenu.model.CustomThemePack
 import com.blik.mmenu.model.MenuItem
 import com.blik.mmenu.model.MenuSettings
 import kotlinx.serialization.encodeToString
@@ -130,6 +131,16 @@ class DatabaseHelper(private val context: Context) :
     fun loadPasswordHash(): String = getMeta("password_hash") ?: ""
 
     fun savePasswordHash(hash: String) = setMeta("password_hash", hash)
+
+
+    fun loadImportedThemes(): List<CustomThemePack> {
+        val raw = getMeta("imported_themes_json") ?: return emptyList()
+        return runCatching { json.decodeFromString<List<CustomThemePack>>(raw) }.getOrDefault(emptyList())
+    }
+
+    fun saveImportedThemes(themes: List<CustomThemePack>) {
+        setMeta("imported_themes_json", json.encodeToString(themes))
+    }
 
     fun loadSharedData(): Map<String, String> {
         val raw = getMeta("shared_data_json") ?: return emptyMap()

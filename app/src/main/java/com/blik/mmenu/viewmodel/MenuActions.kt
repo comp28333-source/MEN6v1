@@ -5,6 +5,7 @@ import com.blik.mmenu.model.AppPresets
 import com.blik.mmenu.model.BackupPayload
 import com.blik.mmenu.model.BlockDataPayload
 import com.blik.mmenu.model.CategorySettings
+import com.blik.mmenu.model.CustomThemePack
 import com.blik.mmenu.model.MenuItem
 import com.blik.mmenu.model.MenuSettings
 import com.blik.mmenu.model.SingleBlockExport
@@ -722,6 +723,15 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
     viewModelScope.launch(Dispatchers.IO) {
         try {
             val rootObj = db.json.parseToJsonElement(raw).jsonObject
+            if (rootObj.containsKey("blLauncherTheme")) {
+                val pack = db.json.decodeFromJsonElement(CustomThemePack.serializer(), rootObj)
+                withContext(Dispatchers.Main) {
+                    applyCustomThemePack(pack)
+                    isImporting.value = false
+                    showImportModal.value = false
+                }
+                return@launch
+            }
             if (rootObj.containsKey("menuBlockExport") && rootObj.containsKey("item")) {
                 val single = db.json.decodeFromJsonElement(SingleBlockExport.serializer(), rootObj)
                 val newId = "blk_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}"
@@ -1202,4 +1212,107 @@ fun MenuViewModel.updateDrawerIconEverywhere(newIcon: String) {
         _items.value = _items.value.map { if (it.id == upd.id) upd else it }
         viewModelScope.launch(Dispatchers.IO) { db.upsertItem(upd) }
     }
+}
+
+
+fun MenuViewModel.applyCustomThemePack(pack: CustomThemePack) {
+    val cleanId = pack.id.ifBlank { "theme_${System.currentTimeMillis()}" }
+    val normalized = pack.copy(id = cleanId)
+    val nextList = (_importedThemes.value.filterNot { it.id == cleanId } + normalized)
+    _importedThemes.value = nextList
+    viewModelScope.launch(Dispatchers.IO) {
+        db.saveImportedThemes(nextList)
+    }
+
+    var nextWallpaper = normalized.wallpaper
+    var nextWpImage = _settings.value.wallpaperImage
+    if (normalized.wallpaperImageBase64.isNotBlank()) {
+        nextWallpaper = "custom"
+        nextWpImage = normalized.wallpaperImageBase64
+    } else if (normalized.wallpaperHtml3dCode.isNotBlank()) {
+        nextWallpaper = "html3d"
+    }
+
+    updateSettings(true) { cur ->
+        cur.copy(
+            theme = "imported",
+            activeCustomThemeId = cleanId,
+            customThemeColors = false,
+            accent = normalized.accentHex.ifBlank { cur.accent },
+            neonPreset = normalized.neonPreset,
+            neonHue = normalized.neonHue,
+            neonStrength = normalized.neonStrength,
+            radius = normalized.radius,
+            shadowDepth = normalized.shadowDepth,
+            shadowIntensity = normalized.shadowIntensity,
+            glassOpacity = normalized.glassOpacity,
+            folderOpacity = normalized.folderOpacity,
+            statusBarOpacity = normalized.statusBarOpacity,
+            statusBarStyle = normalized.statusBarStyle,
+            dockOpacity = normalized.dockOpacity,
+            dockStyle = normalized.dockStyle,
+            dockNoIconBg = normalized.dockNoIconBg,
+            fontFamily = normalized.fontFamily,
+            uppercase = normalized.uppercase,
+            textShadow = normalized.textShadow,
+            wallpaper = nextWallpaper,
+            wallpaperImage = nextWpImage,
+            wallpaperHtml3dPreset = if (normalized.wallpaperHtml3dCode.isNotBlank()) "custom" else cur.wallpaperHtml3dPreset,
+            wallpaperHtml3dCode = normalized.wallpaperHtml3dCode.ifBlank { cur.wallpaperHtml3dCode }
+        )
+    }
+    showToast("Тема «${normalized.name}» применена!")
+}
+
+fun MenuViewModel.deleteCustomThemePack(themeId: String) {
+    val nextList = _importedThemes.value.filterNot { it.id == themeId }
+    _importedThemes.value = nextList
+    if (_settings.value.theme == "imported" && _settings.value.activeCustomThemeId == themeId) {
+        updateSettings(true) { it.copy(theme = "dark", activeCustomThemeId = "") }
+    }
+    viewModelScope.launch(Dispatchers.IO) {
+        db.saveImportedThemes(nextList)
+    }
+    showToast("Тема удалена")
+}
+
+fun MenuViewModel.buildCurrentThemePackJson(): String {
+    val s = _settings.value
+    val t = tokens.value
+    val activePack = if (s.theme == "imported") _importedThemes.value.find { it.id == s.activeCustomThemeId } else null
+    val pal = AppPresets.THEMES[s.theme]
+    val pack = CustomThemePack(
+        blLauncherTheme = true,
+        version = 1,
+        id = activePack?.id ?: "theme_${System.currentTimeMillis()}",
+        name = activePack?.name ?: (pal?.name ?: "Моя тема"),
+        isDark = t.isDark,
+        renderStyle = t.renderStyle,
+        bgHex = t.bgHex,
+        surfaceHex = if (s.customThemeColors) s.customSurfaceColor else (pal?.surfaceHex ?: "#202630"),
+        surfaceAltHex = if (s.customThemeColors) s.customSurfaceAltColor else (pal?.surfaceAltHex ?: "#262D39"),
+        inputBgHex = t.inputBgHex,
+        textHex = t.textHex,
+        textMutedHex = t.textMutedHex,
+        accentHex = t.accentHex,
+        neonPreset = s.neonPreset,
+        neonHue = s.neonHue,
+        neonStrength = s.neonStrength,
+        radius = s.radius,
+        shadowDepth = s.shadowDepth,
+        shadowIntensity = s.shadowIntensity,
+        glassOpacity = s.glassOpacity,
+        folderOpacity = s.folderOpacity,
+        statusBarOpacity = s.statusBarOpacity,
+        statusBarStyle = s.statusBarStyle,
+        dockOpacity = s.dockOpacity,
+        dockStyle = s.dockStyle,
+        dockNoIconBg = s.dockNoIconBg,
+        fontFamily = s.fontFamily,
+        uppercase = s.uppercase,
+        textShadow = s.textShadow,
+        wallpaper = s.wallpaper,
+        wallpaperHtml3dCode = if (s.wallpaper == "html3d") s.wallpaperHtml3dCode else ""
+    )
+    return db.json.encodeToString(pack)
 }

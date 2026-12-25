@@ -8,6 +8,7 @@ import kotlinx.serialization.Serializable
 @Serializable
 data class MenuSettings(
     val theme: String = "dark",
+    val activeCustomThemeId: String = "",
     val customThemeColors: Boolean = false,
     val customBgColor: String = "#181C23",
     val customSurfaceColor: String = "#202630",
@@ -186,6 +187,48 @@ data class SingleBlockExport(
     val version: Int = 1,
     val item: MenuItem,
     val blockData: BlockDataPayload? = null
+)
+
+
+@Immutable
+@Serializable
+data class CustomThemePack(
+    val blLauncherTheme: Boolean = true,
+    val version: Int = 1,
+    val id: String = "custom_theme",
+    val name: String = "Моя тема",
+    val author: String = "",
+    val isDark: Boolean = true,
+    val renderStyle: String = "neu",
+    val bgHex: String = "#181C23",
+    val surfaceHex: String = "#202630",
+    val surfaceAltHex: String = "#262D39",
+    val inputBgHex: String = "#191E26",
+    val textHex: String = "#EEF2F7",
+    val textMutedHex: String = "#8D99AB",
+    val accentHex: String = "#007AFF",
+    val borderHex: String = "#14FFFFFF",
+    val lightShadowHex: String = "#0FFFFFFF",
+    val darkShadowHex: String = "#99000000",
+    val neonPreset: String = "none",
+    val neonHue: Int = 205,
+    val neonStrength: Int = 100,
+    val radius: Int = 14,
+    val shadowDepth: Int = 5,
+    val shadowIntensity: Int = 100,
+    val glassOpacity: Int = 100,
+    val folderOpacity: Int = 92,
+    val statusBarOpacity: Int = 90,
+    val statusBarStyle: String = "pill",
+    val dockOpacity: Int = 90,
+    val dockStyle: String = "pill",
+    val dockNoIconBg: Boolean = false,
+    val fontFamily: String = "system",
+    val uppercase: Boolean = true,
+    val textShadow: Boolean = false,
+    val wallpaper: String = "none",
+    val wallpaperImageBase64: String = "",
+    val wallpaperHtml3dCode: String = ""
 )
 
 @Immutable

@@ -49,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.blik.mmenu.model.AppPresets
+import com.blik.mmenu.model.CustomThemePack
 import com.blik.mmenu.model.EffectiveSettings
 import com.blik.mmenu.model.MenuSettings
 import com.blik.mmenu.util.ImageAndFileUtils
@@ -179,9 +180,29 @@ fun hslToRgb(h: Int, s: Int, l: Int): Triple<Int, Int, Int> {
     )
 }
 
-fun resolveThemeTokens(eff: EffectiveSettings): NeuThemeTokens {
+fun resolveThemeTokens(eff: EffectiveSettings, customPack: CustomThemePack? = null): NeuThemeTokens {
     val base = eff.base
-    val palette = AppPresets.THEMES[eff.theme] ?: AppPresets.THEMES["dark"]!!
+    val basePalette = AppPresets.THEMES[eff.theme] ?: AppPresets.THEMES["dark"]!!
+    val palette = if (customPack != null) {
+        ThemePalette(
+            key = customPack.id,
+            name = customPack.name,
+            isDark = customPack.isDark,
+            bgHex = customPack.bgHex,
+            surfaceHex = customPack.surfaceHex,
+            surfaceAltHex = customPack.surfaceAltHex,
+            inputBgHex = customPack.inputBgHex,
+            textHex = customPack.textHex,
+            textMutedHex = customPack.textMutedHex,
+            borderColor = parseHexColor(customPack.borderHex, basePalette.borderColor),
+            lightShadowColor = parseHexColor(customPack.lightShadowHex, basePalette.lightShadowColor),
+            lightAlpha = if (customPack.isDark) 0.10f else 0.90f,
+            darkShadowColor = parseHexColor(customPack.darkShadowHex, basePalette.darkShadowColor),
+            darkAlpha = if (customPack.isDark) 0.65f else 0.72f,
+            defaultAccent = customPack.accentHex,
+            renderStyle = customPack.renderStyle
+        )
+    } else basePalette
     val useCustom = base.customThemeColors
     val bgHexFinal = if (useCustom) base.customBgColor else palette.bgHex
     val surfHexFinal = if (useCustom) base.customSurfaceColor else palette.surfaceHex
