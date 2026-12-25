@@ -716,14 +716,14 @@ fun AppItemEditorDialog(
     onDismiss: () -> Unit
 ) {
     val existing = remember(editAppId, allItems) {
-        allItems.find { it.id == editAppId && it.type == "app" }
+        allItems.find { it.id == editAppId && (it.type == "app" || it.type == "drawer" || it.type == "settings") }
     } ?: return
 
     var title by remember(editAppId) { mutableStateOf(existing.title) }
     var parentId by remember(editAppId) { mutableStateOf(existing.parentId) }
     var iconValue by remember(editAppId) { mutableStateOf(existing.icon) }
     var iconInputText by remember(editAppId) {
-        mutableStateOf(if (existing.icon.startsWith("data:image/")) "" else existing.icon)
+        mutableStateOf(if (existing.icon.startsWith("data:image/") || existing.icon.startsWith("file://")) "" else existing.icon)
     }
     var pinned by remember(editAppId) { mutableStateOf(settings.pinnedIds.contains(existing.id)) }
     var locked by remember(editAppId) { mutableStateOf(existing.locked) }
@@ -754,7 +754,7 @@ fun AppItemEditorDialog(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                MenuItemIconBox(iconValue, "app", existing.packageName, 56.dp, tokens)
+                MenuItemIconBox(iconValue, existing.type, existing.packageName, 56.dp, tokens)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NeuActionPill("✨ Иконки", tokens) { showSvgPicker = true }

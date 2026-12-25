@@ -817,7 +817,7 @@ fun MenuViewModel.saveAndroidAppItem(
     locked: Boolean,
     keepAliveInBg: Boolean = false
 ) {
-    val existing = _items.value.find { it.id == itemId && it.type == "app" } ?: return
+    val existing = _items.value.find { it.id == itemId && (it.type == "app" || it.type == "drawer" || it.type == "settings") } ?: return
     if (locked && _passwordHash.value.isBlank()) {
         showToast("Для замка задайте пароль/PIN в Настройках")
     }

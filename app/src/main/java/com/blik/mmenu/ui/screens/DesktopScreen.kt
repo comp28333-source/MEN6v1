@@ -81,6 +81,7 @@ fun DesktopScreen(
     passwordHash: String,
     storageSizeLabel: String,
     unreadCounts: Map<String, Int> = emptyMap(),
+    onRequestPickDrawerPhoto: () -> Unit = {},
     widgetViewFactory: (MenuItem) -> View?
 ) {
     val context = LocalContext.current
@@ -118,6 +119,7 @@ fun DesktopScreen(
     val dockSlotBounds = remember { mutableStateMapOf<Int, androidx.compose.ui.geometry.Rect>() }
     var hoveredDockSlot by remember { mutableStateOf<Int?>(null) }
     var dockAddSlotIdx by remember { mutableStateOf<Int?>(null) }
+    var showDrawerIconModal by remember { mutableStateOf(false) }
     val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
 
     val dockItems = remember(allItems) {
@@ -402,6 +404,10 @@ fun DesktopScreen(
                             if (vm.installedApps.value.isEmpty()) vm.loadInstalledAppsAsync()
                             vm.showAppDrawer.value = true
                         },
+                        onDrawerBtnLongClick = {
+                            DeviceStatsUtils.vibrate(context, 18)
+                            showDrawerIconModal = true
+                        },
                         onTasksClick = { vm.showTaskSwitcher.value = true },
                         modifier = Modifier.align(Alignment.Center)
                     )
@@ -539,8 +545,61 @@ fun DesktopScreen(
         }
     }
 
-}
 
+    if (showDrawerIconModal) {
+        var showSvg by remember { mutableStateOf(false) }
+        var iconTxt by remember(settings.appDrawerIcon) {
+            mutableStateOf(
+                if (settings.appDrawerIcon.startsWith("data:image/") || settings.appDrawerIcon.startsWith("file://")) "" else settings.appDrawerIcon
+            )
+        }
+        NeuModalDialog("ИКОНКА КНОПКИ ПРИЛОЖЕНИЙ", tokens, onDismiss = { showDrawerIconModal = false }) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 56.dp, tokens, bareIcon = settings.dockNoIconBg)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            NeuActionPill("✨ Иконки", tokens, modifier = Modifier.weight(1f)) { showSvg = true }
+                            NeuActionPill("🖼 Фото", tokens, modifier = Modifier.weight(1f)) {
+                                showDrawerIconModal = false
+                                onRequestPickDrawerPhoto()
+                            }
+                            NeuActionPill("Сброс", tokens) {
+                                iconTxt = ""
+                                vm.updateSettings(true) { it.copy(appDrawerIcon = "") }
+                            }
+                        }
+                        com.blik.mmenu.ui.dialogs.NeuInputField(iconTxt, { v ->
+                            iconTxt = v
+                            vm.updateSettings(true) { it.copy(appDrawerIcon = v.trim()) }
+                        }, "URL, <svg> или эмодзи", tokens)
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    NeuActionPill("Скрыть из Дока", tokens, isDanger = true, modifier = Modifier.weight(1f)) {
+                        vm.updateSettings(true) { it.copy(appDrawerDockBtn = false) }
+                        showDrawerIconModal = false
+                    }
+                    NeuActionPill("Готово", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                        showDrawerIconModal = false
+                    }
+                }
+            }
+        }
+        if (showSvg) {
+            com.blik.mmenu.ui.dialogs.IconPickerDialog(tokens = tokens, onDismiss = { showSvg = false }) { vec ->
+                iconTxt = vec
+                vm.updateSettings(true) { it.copy(appDrawerIcon = vec) }
+                showSvg = false
+            }
+        }
+    }
+
+}
 @Composable
 private fun FreeLauncherCanvas(
     pageIdx: Int,

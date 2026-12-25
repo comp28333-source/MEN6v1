@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.blik.mmenu.BuildConfig
 import com.blik.mmenu.model.AppPresets
 import com.blik.mmenu.model.MenuItem
 import com.blik.mmenu.model.MenuSettings
@@ -44,12 +45,6 @@ import com.blik.mmenu.ui.theme.hslToRgb
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
 import com.blik.mmenu.ui.theme.parseHexColor
-import android.content.Intent
-import android.net.Uri
-import android.provider.Settings
-import com.blik.mmenu.BuildConfig
-import com.blik.mmenu.util.BlAccessibilityService
-import com.blik.mmenu.util.BlNotificationListenerService
 import com.blik.mmenu.util.SystemBarsUtils
 import com.blik.mmenu.viewmodel.*
 import kotlin.math.roundToInt
@@ -274,36 +269,31 @@ fun SettingsModal(
 
     NeuModalDialog(title = "НАСТРОЙКИ v${BuildConfig.VERSION_NAME}", tokens = tokens, onDismiss = { vm.showSettingsModal.value = false }) {
         Row(modifier = Modifier.fillMaxWidth().border(1.dp, tokens.borderColor)) {
-            listOf("Общие", "Пункты меню").forEachIndexed { idx, label ->
+            listOf("Общие", "Статус", "Док", "Пункты").forEachIndexed { idx, label ->
                 val active = activeTab == idx
                 Box(
                     modifier = Modifier
                         .weight(1f)
                         .background(if (active) tokens.surfaceAlt.copy(alpha = 0.6f) else Color.Transparent)
                         .clickable { vm.settingsTab.value = idx }
-                        .padding(vertical = 12.dp),
+                        .padding(vertical = 11.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(label, color = if (active) tokens.text else tokens.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
+                    Text(label, color = if (active) tokens.text else tokens.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, maxLines = 1)
                     if (active) Box(modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().height(2.dp).background(tokens.accent))
                 }
             }
         }
 
-        if (activeTab == 0) {
-            GeneralSettingsTab(
-                vm = vm,
-                settings = settings,
-                tokens = tokens,
-                activeCat = activeCat,
-                allItems = allItems,
-                storageSizeLabel = storageSizeLabel,
-                onPickWallpaper = onPickWallpaper,
-                onPickDrawerIconPhoto = onPickDrawerIconPhoto,
-                onOpenExportFull = onOpenExportFull
+        when (activeTab) {
+            0 -> GeneralSettingsTab(
+                vm = vm, settings = settings, tokens = tokens, activeCat = activeCat,
+                allItems = allItems, storageSizeLabel = storageSizeLabel,
+                onPickWallpaper = onPickWallpaper, onOpenExportFull = onOpenExportFull
             )
-        } else {
-            ManageItemsTab(vm = vm, tokens = tokens, allItems = allItems)
+            1 -> StatusBarSettingsTab(vm = vm, settings = settings, tokens = tokens)
+            2 -> DockSettingsTab(vm = vm, settings = settings, tokens = tokens, onPickDrawerIconPhoto = onPickDrawerIconPhoto)
+            else -> ManageItemsTab(vm = vm, tokens = tokens, allItems = allItems)
         }
     }
 }
@@ -317,7 +307,6 @@ private fun GeneralSettingsTab(
     allItems: List<MenuItem>,
     storageSizeLabel: String,
     onPickWallpaper: () -> Unit,
-    onPickDrawerIconPhoto: () -> Unit,
     onOpenExportFull: () -> Unit
 ) {
     val context = LocalContext.current
@@ -326,7 +315,6 @@ private fun GeneralSettingsTab(
         listOf("#007aff", "#00b4d8", "#10b981", "#a855f7", "#f43f5e", "#d97706", "#eab308", "#ec4899")
     }
     var accentHexInput by remember(settings.accent) { mutableStateOf(settings.accent.uppercase()) }
-    var showDrawerSvgPicker by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -347,7 +335,6 @@ private fun GeneralSettingsTab(
             }
         }
 
-        // ЗАЩИТА И ЛАУНЧЕР
         NeuSectionLabel("ЖЕСТЫ РАБОЧЕГО СТОЛА (v${BuildConfig.VERSION_NAME})", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             NeuCheckRow("Свайп вниз по столу → шторка уведомлений Android", settings.swipeDownNotif, tokens) { v ->
@@ -356,20 +343,15 @@ private fun GeneralSettingsTab(
         }
 
         NeuSectionLabel("ЗАЩИТА И СИСТЕМНЫЙ ЛАУНЧЕР", tokens)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuActionPill("🔒 Пароль / PIN / Биометрия", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
-                vm.showPasswordModal.value = true
-            }
+        NeuActionPill("🔒 Пароль / PIN / Биометрия", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
+            vm.showPasswordModal.value = true
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuActionPill(
-                text = if (isHome) "🏠 Home Screen: blLauncher ✓" else "🏠 Назначить Home Screen",
-                tokens = tokens,
-                modifier = Modifier.weight(1f)
-            ) {
-                vm.openSystemLauncherSettings()
-            }
-        }
+        NeuActionPill(
+            text = if (isHome) "🏠 Home Screen: blLauncher ✓" else "🏠 Назначить Home Screen",
+            tokens = tokens,
+            modifier = Modifier.fillMaxWidth()
+        ) { vm.openSystemLauncherSettings() }
+
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             NeuActionPill("⚙ Ярлык Настроек на стол", tokens, modifier = Modifier.weight(1f)) {
                 vm.addSpecialShortcut("settings", "НАСТРОЙКИ", "vec:sliders|${settings.accent}", null)
@@ -379,21 +361,13 @@ private fun GeneralSettingsTab(
             }
         }
 
-        // ОРИЕНТАЦИЯ ЭКРАНА
         NeuSectionLabel("ОРИЕНТАЦИЯ ЭКРАНА", tokens)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuChoiceChip("🔄 Авто", settings.screenOrientation == "auto", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(screenOrientation = "auto") }
-            }
-            NeuChoiceChip("📱 Портрет", settings.screenOrientation == "portrait", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(screenOrientation = "portrait") }
-            }
-            NeuChoiceChip("🖥 Альбом", settings.screenOrientation == "landscape", tokens, Modifier.weight(1f)) {
-                vm.updateSettings(true) { it.copy(screenOrientation = "landscape") }
-            }
+            NeuChoiceChip("🔄 Авто", settings.screenOrientation == "auto", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(screenOrientation = "auto") } }
+            NeuChoiceChip("📱 Портрет", settings.screenOrientation == "portrait", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(screenOrientation = "portrait") } }
+            NeuChoiceChip("🖥 Альбом", settings.screenOrientation == "landscape", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(screenOrientation = "landscape") } }
         }
 
-        // КНОПКИ В ПРАВОМ ВЕРХНЕМ УГЛУ
         NeuSectionLabel("КНОПКИ В ПРАВОМ ВЕРХНЕМ УГЛУ", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             NeuCheckRow("🔍 Кнопка «Поиск»", settings.showSearchBtn, tokens) { v -> vm.updateSettings(true) { it.copy(showSearchBtn = v) } }
@@ -402,7 +376,6 @@ private fun GeneralSettingsTab(
             NeuCheckRow("⚙ Кнопка «Настройки»", settings.showSettingsBtn, tokens) { v -> vm.updateSettings(true) { it.copy(showSettingsBtn = v) } }
         }
 
-        // СЕТКА РАБОЧЕГО СТОЛА И ПАПОК
         NeuSectionLabel("СТИЛЬ ГЛАВНОГО РАБОЧЕГО СТОЛА", tokens)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             NeuChoiceChip("❖ Свободно", settings.menuStyle == "free", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(menuStyle = "free") } }
@@ -425,6 +398,7 @@ private fun GeneralSettingsTab(
                 }
             }
         }
+
         NeuCheckRow("ПРИВЯЗКА К СЕТКЕ ПРИ ПЕРЕТАСКИВАНИИ", settings.snapToGrid, tokens) { v -> vm.updateSettings(true) { it.copy(snapToGrid = v) } }
         NeuSliderRow("СТОЛБЦЫ РАБОЧЕГО СТОЛА", settings.desktopCols.toFloat(), 2f..12f, "", tokens) { v -> vm.updateSettings { it.copy(desktopCols = v.roundToInt()) } }
         NeuSliderRow("СТРОКИ РАБОЧЕГО СТОЛА", settings.desktopRows.toFloat(), 3f..16f, "", tokens) { v -> vm.updateSettings { it.copy(desktopRows = v.roundToInt()) } }
@@ -434,69 +408,6 @@ private fun GeneralSettingsTab(
         NeuSliderRow("ОТСТУП ПО ГОРИЗОНТАЛИ", settings.iconGapX.toFloat(), 2f..32f, "DP", tokens) { v -> vm.updateSettings { it.copy(iconGapX = v.roundToInt()) } }
         NeuSliderRow("ОТСТУП ПО ВЕРТИКАЛИ", settings.iconGapY.toFloat(), 4f..36f, "DP", tokens) { v -> vm.updateSettings { it.copy(iconGapY = v.roundToInt()) } }
         NeuCheckRow("ПОКАЗЫВАТЬ ИКОНКИ В РЕЖИМЕ «СПИСОК»", settings.showIconsInList, tokens) { v -> vm.updateSettings(true) { it.copy(showIconsInList = v) } }
-
-        // МЕНЮ ПРИЛОЖЕНИЙ ANDROID (APP DRAWER)
-        NeuSectionLabel("МЕНЮ ВСЕХ ПРИЛОЖЕНИЙ ANDROID", tokens)
-        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            NeuCheckRow("СВАЙП СНИЗУ ВВЕРХ ДЛЯ ОТКРЫТИЯ", settings.appDrawerSwipeUp, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerSwipeUp = v) } }
-            NeuCheckRow("КНОПКА ПРИЛОЖЕНИЙ В ДОКЕ", settings.appDrawerDockBtn, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerDockBtn = v) } }
-            NeuCheckRow("АВТОДОБАВЛЕНИЕ НОВЫХ ПРИЛОЖЕНИЙ НА СТОЛ", settings.autoAddNewApps, tokens) { v -> vm.updateSettings(true) { it.copy(autoAddNewApps = v) } }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 44.dp, tokens)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                    NeuActionPill("✨ Иконки", tokens, modifier = Modifier.weight(1f)) { showDrawerSvgPicker = true }
-                    NeuActionPill("🖼 Фото", tokens, modifier = Modifier.weight(1f), onClick = onPickDrawerIconPhoto)
-                    NeuActionPill("Сброс", tokens) { vm.updateSettings(true) { it.copy(appDrawerIcon = "") } }
-                }
-            }
-            NeuSliderRow("КОЛОНОК В МЕНЮ ПРИЛОЖЕНИЙ", settings.appDrawerCols.toFloat(), 3f..7f, "", tokens) { v -> vm.updateSettings { it.copy(appDrawerCols = v.roundToInt()) } }
-            NeuSliderRow("РАЗМЕР ИКОНОК ПРИЛОЖЕНИЙ", settings.appDrawerIconSize.toFloat(), 40f..84f, "DP", tokens) { v -> vm.updateSettings { it.copy(appDrawerIconSize = v.roundToInt()) } }
-        }
-
-        // ПОЛНОЦЕННЫЕ НАСТРОЙКИ ВЕРХНЕГО СТАТУС-БАРА
-        NeuSectionLabel("ВЕРХНИЙ СТАТУС-БАР (ПОЛНАЯ НАСТРОЙКА)", tokens)
-        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            NeuCheckRow("ПОКАЗЫВАТЬ СТАТУС-БАР", settings.showStatusBar, tokens) { v -> vm.updateSettings(true) { it.copy(showStatusBar = v) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                NeuChoiceChip("Пилюля", settings.statusBarStyle == "pill", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "pill") } }
-                NeuChoiceChip("Полоса", settings.statusBarStyle == "bar", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "bar") } }
-                NeuChoiceChip("Прозрач.", settings.statusBarStyle == "transparent", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarStyle = "transparent") } }
-            }
-            NeuSliderRow("ПРОЗРАЧНОСТЬ (0% = ПОЛНОСТЬЮ ПРОЗРАЧ.)", settings.statusBarOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(statusBarOpacity = v.roundToInt()) } }
-            NeuSliderRow("ВЫСОТА СТАТУС-БАРА", settings.statusBarHeightDp.toFloat(), 22f..56f, "DP", tokens) { v -> vm.updateSettings { it.copy(statusBarHeightDp = v.roundToInt()) } }
-            NeuSliderRow("РАЗМЕР ШРИФТА И ИКОНОК", settings.statusBarFontSize.toFloat(), 9f..16f, "SP", tokens) { v -> vm.updateSettings { it.copy(statusBarFontSize = v.roundToInt()) } }
-            NeuCheckRow("Часы", settings.statusBarShowClock, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowClock = v) } }
-            NeuCheckRow("Секунды в часах", settings.statusBarShowSeconds, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowSeconds = v) } }
-            NeuCheckRow("Дата", settings.statusBarShowDate, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowDate = v) } }
-            NeuCheckRow("Заряд аккумулятора (мигающая молния ⚡)", settings.statusBarShowBattery, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBattery = v) } }
-            NeuCheckRow("Режим звука (Звук / Вибро / Тишина)", settings.statusBarShowRinger, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowRinger = v) } }
-            NeuCheckRow("Wi-Fi статус", settings.statusBarShowWifi, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowWifi = v) } }
-            NeuCheckRow("Bluetooth статус", settings.statusBarShowBt, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBt = v) } }
-            NeuCheckRow("Мобильная сеть / Авиарежим", settings.statusBarShowMobile, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowMobile = v) } }
-            NeuCheckRow("Скорость интернета (↓ Загрузка / ↑ Выгрузка)", settings.statusBarShowSpeed, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowSpeed = v) } }
-            NeuCheckRow("Свободная память (RAM)", settings.statusBarShowRam, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowRam = v) } }
-            NeuCheckRow("Температура батареи (°C)", settings.statusBarShowTemp, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTemp = v) } }
-            NeuCheckRow("Размер базы данных", settings.statusBarShowStorage, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowStorage = v) } }
-            NeuCheckRow("Счётчик открытых окон ⧉", settings.statusBarShowTasks, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTasks = v) } }
-        }
-
-        NeuSectionLabel("НИЖНИЙ ДОК (СЕТКА И ИКОНКИ)", tokens)
-        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            NeuCheckRow("ПОКАЗЫВАТЬ НИЖНИЙ ДОК", settings.showDock, tokens) { v -> vm.updateSettings(true) { it.copy(showDock = v) } }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                NeuChoiceChip("Пилюля", settings.dockStyle == "pill", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "pill") } }
-                NeuChoiceChip("Полоса", settings.dockStyle == "bar", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "bar") } }
-                NeuChoiceChip("Прозрач.", settings.dockStyle == "transparent", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "transparent") } }
-            }
-            NeuSliderRow("СТОЛБЦОВ В ДОКЕ", settings.dockCols.toFloat(), 3f..8f, "", tokens) { v -> vm.updateSettings { it.copy(dockCols = v.roundToInt()) } }
-            NeuSliderRow("СТРОК В ДОКЕ", settings.dockRows.toFloat(), 1f..2f, "", tokens) { v -> vm.updateSettings { it.copy(dockRows = v.roundToInt()) } }
-            NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 28f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
-            NeuSliderRow("НЕПРОЗРАЧНОСТЬ ДОКА (0% = ПРОЗРАЧ.)", settings.dockOpacity.toFloat(), 0f..100f, "%", tokens) { v -> vm.updateSettings { it.copy(dockOpacity = v.roundToInt()) } }
-            NeuCheckRow("Показывать подписи под иконками Дока", settings.dockShowLabels, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowLabels = v) } }
-            NeuCheckRow("Показывать пустые ячейки «+» для добавления", settings.dockShowEmptyAdd, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowEmptyAdd = v) } }
-            NeuCheckRow("Показывать фоновые запущенные блоки", settings.dockShowRunning, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowRunning = v) } }
-            NeuCheckRow("Показывать кнопку диспетчера окон ⧉", settings.dockShowTasksBtn, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowTasksBtn = v) } }
-        }
 
         NeuSectionLabel("ТЕМА ОФОРМЛЕНИЯ И КАСТОМНЫЕ ЦВЕТА", tokens)
         val themeEntries = remember { AppPresets.THEMES.entries.toList() }
@@ -535,7 +446,7 @@ private fun GeneralSettingsTab(
         if (settings.customThemeColors) {
             Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 NeuSectionLabel("Фон (HEX)", tokens)
-                NeuInputField(settings.customBgColor, { v -> if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(customBgColor = v) } else vm.updateSettings { it.copy(customBgColor = v) } }, "#181C23", tokens)
+                NeuInputField(settings.customBgColor, { v -> vm.updateSettings { it.copy(customBgColor = v) } }, "#181C23", tokens)
                 NeuSectionLabel("Плитки и панели (HEX)", tokens)
                 NeuInputField(settings.customSurfaceColor, { v -> vm.updateSettings { it.copy(customSurfaceColor = v) } }, "#202630", tokens)
                 NeuSectionLabel("Основной текст (HEX)", tokens)
@@ -545,7 +456,6 @@ private fun GeneralSettingsTab(
             }
         }
 
-        // ОБОИ И СТЕКЛО (НЕПРОЗРАЧНОСТЬ ОТ 0% ДО 100%)
         NeuSectionLabel("ОБОИ И ПРОЗРАЧНОСТЬ (0% = 100% ПРОЗРАЧНО)", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AppPresets.WALLPAPERS.chunked(3).forEach { row ->
@@ -569,7 +479,6 @@ private fun GeneralSettingsTab(
             NeuSliderRow("ЗАТЕМНЕНИЕ ОБОЕВ", settings.wallpaperDim.toFloat(), 0f..75f, "%", tokens) { v -> vm.updateSettings { it.copy(wallpaperDim = v.roundToInt()) } }
         }
 
-        // НЕОН
         NeuSectionLabel("НЕОНОВАЯ ПОДСВЕТКА ТЕНИ", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AppPresets.NEON_PRESETS.chunked(3).forEach { row ->
@@ -599,7 +508,6 @@ private fun GeneralSettingsTab(
             }
         }
 
-        // АКЦЕНТ И ГЕОМЕТРИЯ И ШРИФТЫ
         NeuSectionLabel("АКЦЕНТНЫЙ ЦВЕТ", tokens, settings.accent.uppercase())
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             accentSwatches.forEach { hex ->
@@ -651,9 +559,190 @@ private fun GeneralSettingsTab(
             }
         }
     }
+}
+
+@Composable
+private fun StatusBarSettingsTab(
+    vm: MenuViewModel,
+    settings: MenuSettings,
+    tokens: NeuThemeTokens
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        NeuSectionLabel("ВЕРХНИЙ СТАТУС-БАР", tokens)
+        NeuCheckRow("ПОКАЗЫВАТЬ ВЕРХНИЙ СТАТУС-БАР", settings.showStatusBar, tokens) { v ->
+            vm.updateSettings(true) { it.copy(showStatusBar = v) }
+        }
+
+        NeuActionPill(
+            text = "✨ 100% Прозрачный (без фона и рамки)",
+            tokens = tokens,
+            isPrimary = settings.statusBarStyle == "transparent" || settings.statusBarOpacity == 0,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            vm.updateSettings(true) { it.copy(statusBarStyle = "transparent", statusBarOpacity = 0) }
+        }
+
+        NeuSectionLabel("СТИЛЬ ОФОРМЛЕНИЯ", tokens)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuChoiceChip("Пилюля", settings.statusBarStyle == "pill", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(statusBarStyle = "pill", statusBarOpacity = if (it.statusBarOpacity == 0) 90 else it.statusBarOpacity) }
+            }
+            NeuChoiceChip("Полоса", settings.statusBarStyle == "bar", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(statusBarStyle = "bar", statusBarOpacity = if (it.statusBarOpacity == 0) 90 else it.statusBarOpacity) }
+            }
+            NeuChoiceChip("Прозрач.", settings.statusBarStyle == "transparent", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(statusBarStyle = "transparent", statusBarOpacity = 0) }
+            }
+        }
+
+        NeuSliderRow("ПРОЗРАЧНОСТЬ ФОНА (0% = БЕЗ ФОНА)", settings.statusBarOpacity.toFloat(), 0f..100f, "%", tokens) { v ->
+            val pVal = v.roundToInt()
+            vm.updateSettings {
+                it.copy(
+                    statusBarOpacity = pVal,
+                    statusBarStyle = if (pVal == 0) "transparent" else if (it.statusBarStyle == "transparent") "pill" else it.statusBarStyle
+                )
+            }
+        }
+        NeuSliderRow("ВЫСОТА СТАТУС-БАРА", settings.statusBarHeightDp.toFloat(), 22f..56f, "DP", tokens) { v ->
+            vm.updateSettings { it.copy(statusBarHeightDp = v.roundToInt()) }
+        }
+        NeuSliderRow("ОТСТУП СВЕРХУ", settings.statusBarPadTopDp.toFloat(), 0f..32f, "DP", tokens) { v ->
+            vm.updateSettings { it.copy(statusBarPadTopDp = v.roundToInt()) }
+        }
+        NeuSliderRow("РАЗМЕР ШРИФТА И ИКОНОК", settings.statusBarFontSize.toFloat(), 9f..16f, "SP", tokens) { v ->
+            vm.updateSettings { it.copy(statusBarFontSize = v.roundToInt()) }
+        }
+
+        NeuSectionLabel("ЭЛЕМЕНТЫ НА СТАТУС-БАРЕ", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            NeuCheckRow("Часы", settings.statusBarShowClock, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowClock = v) } }
+            NeuCheckRow("Секунды в часах", settings.statusBarShowSeconds, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowSeconds = v) } }
+            NeuCheckRow("Дата", settings.statusBarShowDate, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowDate = v) } }
+            NeuCheckRow("Аккумулятор % (мигающая молния ⚡)", settings.statusBarShowBattery, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBattery = v) } }
+            NeuCheckRow("Режим звука (Звук / Вибро / Тишина)", settings.statusBarShowRinger, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowRinger = v) } }
+            NeuCheckRow("Wi-Fi статус", settings.statusBarShowWifi, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowWifi = v) } }
+            NeuCheckRow("Bluetooth статус", settings.statusBarShowBt, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowBt = v) } }
+            NeuCheckRow("Мобильная сеть / Авиарежим", settings.statusBarShowMobile, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowMobile = v) } }
+            NeuCheckRow("Скорость интернета (↓ Загрузка / ↑ Выгрузка)", settings.statusBarShowSpeed, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowSpeed = v) } }
+            NeuCheckRow("Свободная память (RAM)", settings.statusBarShowRam, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowRam = v) } }
+            NeuCheckRow("Температура батареи (°C)", settings.statusBarShowTemp, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTemp = v) } }
+            NeuCheckRow("Размер базы данных", settings.statusBarShowStorage, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowStorage = v) } }
+            NeuCheckRow("Счётчик открытых окон ⧉", settings.statusBarShowTasks, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTasks = v) } }
+        }
+    }
+}
+
+@Composable
+private fun DockSettingsTab(
+    vm: MenuViewModel,
+    settings: MenuSettings,
+    tokens: NeuThemeTokens,
+    onPickDrawerIconPhoto: () -> Unit
+) {
+    var showDrawerSvgPicker by remember { mutableStateOf(false) }
+    var drawerIconInput by remember(settings.appDrawerIcon) {
+        mutableStateOf(
+            if (settings.appDrawerIcon.startsWith("data:image/") || settings.appDrawerIcon.startsWith("file://")) "" else settings.appDrawerIcon
+        )
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        NeuSectionLabel("НИЖНИЙ ДОК (ПОЛНАЯ НАСТРОЙКА)", tokens)
+        NeuCheckRow("ПОКАЗЫВАТЬ НИЖНИЙ ДОК", settings.showDock, tokens) { v ->
+            vm.updateSettings(true) { it.copy(showDock = v) }
+        }
+        NeuCheckRow("УБРАТЬ КВАДРАТЫ ВОКРУГ ИКОНОК В ДОКЕ", settings.dockNoIconBg, tokens) { v ->
+            vm.updateSettings(true) { it.copy(dockNoIconBg = v) }
+        }
+
+        NeuActionPill(
+            text = "✨ 100% Прозрачный Док (без фона и рамки)",
+            tokens = tokens,
+            isPrimary = settings.dockStyle == "transparent" || settings.dockOpacity == 0,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            vm.updateSettings(true) { it.copy(dockStyle = "transparent", dockOpacity = 0, dockNoIconBg = true) }
+        }
+
+        NeuSectionLabel("СТИЛЬ КОНТЕЙНЕРА ДОКА", tokens)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuChoiceChip("Пилюля", settings.dockStyle == "pill", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(dockStyle = "pill", dockOpacity = if (it.dockOpacity == 0) 90 else it.dockOpacity) }
+            }
+            NeuChoiceChip("Полоса", settings.dockStyle == "bar", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(dockStyle = "bar", dockOpacity = if (it.dockOpacity == 0) 90 else it.dockOpacity) }
+            }
+            NeuChoiceChip("Прозрач.", settings.dockStyle == "transparent", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(dockStyle = "transparent", dockOpacity = 0) }
+            }
+        }
+
+        NeuSliderRow("ПРОЗРАЧНОСТЬ ДОКА (0% = БЕЗ ФОНА)", settings.dockOpacity.toFloat(), 0f..100f, "%", tokens) { v ->
+            val pVal = v.roundToInt()
+            vm.updateSettings {
+                it.copy(
+                    dockOpacity = pVal,
+                    dockStyle = if (pVal == 0) "transparent" else if (it.dockStyle == "transparent") "pill" else it.dockStyle
+                )
+            }
+        }
+        NeuSliderRow("СТОЛБЦОВ В СЕТКЕ ДОКА", settings.dockCols.toFloat(), 3f..8f, "", tokens) { v ->
+            vm.updateSettings { it.copy(dockCols = v.roundToInt()) }
+        }
+        NeuSliderRow("СТРОК В СЕТКЕ ДОКА", settings.dockRows.toFloat(), 1f..2f, "", tokens) { v ->
+            vm.updateSettings { it.copy(dockRows = v.roundToInt()) }
+        }
+        NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 28f..64f, "DP", tokens) { v ->
+            vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) }
+        }
+        NeuSliderRow("ОТСТУП СНИЗУ", settings.dockPadBottomDp.toFloat(), 0f..36f, "DP", tokens) { v ->
+            vm.updateSettings { it.copy(dockPadBottomDp = v.roundToInt()) }
+        }
+
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            NeuCheckRow("Показывать подписи под иконками", settings.dockShowLabels, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowLabels = v) } }
+            NeuCheckRow("Показывать пустые ячейки «+» для добавления", settings.dockShowEmptyAdd, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowEmptyAdd = v) } }
+            NeuCheckRow("Показывать фоновые запущенные блоки", settings.dockShowRunning, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowRunning = v) } }
+            NeuCheckRow("Показывать кнопку диспетчера окон ⧉", settings.dockShowTasksBtn, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowTasksBtn = v) } }
+        }
+
+        NeuSectionLabel("ЯРЛЫК И МЕНЮ ВСЕХ ПРИЛОЖЕНИЙ (APP DRAWER)", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            NeuCheckRow("СВАЙП СНИЗУ ВВЕРХ ДЛЯ ОТКРЫТИЯ", settings.appDrawerSwipeUp, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerSwipeUp = v) } }
+            NeuCheckRow("КНОПКА ПРИЛОЖЕНИЙ В ДОКЕ", settings.appDrawerDockBtn, tokens) { v -> vm.updateSettings(true) { it.copy(appDrawerDockBtn = v) } }
+            NeuCheckRow("АВТОДОБАВЛЕНИЕ НОВЫХ ПРИЛОЖЕНИЙ НА СТОЛ", settings.autoAddNewApps, tokens) { v -> vm.updateSettings(true) { it.copy(autoAddNewApps = v) } }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 50.dp, tokens, bareIcon = settings.dockNoIconBg)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        NeuActionPill("✨ Иконки", tokens, modifier = Modifier.weight(1f)) { showDrawerSvgPicker = true }
+                        NeuActionPill("🖼 Фото", tokens, modifier = Modifier.weight(1f), onClick = onPickDrawerIconPhoto)
+                        NeuActionPill("Сброс", tokens) {
+                            drawerIconInput = ""
+                            vm.updateSettings(true) { it.copy(appDrawerIcon = "") }
+                        }
+                    }
+                    NeuInputField(drawerIconInput, { v ->
+                        drawerIconInput = v
+                        vm.updateSettings(true) { it.copy(appDrawerIcon = v.trim()) }
+                    }, "URL, <svg> или эмодзи", tokens)
+                }
+            }
+            NeuSliderRow("КОЛОНОК В МЕНЮ ПРИЛОЖЕНИЙ", settings.appDrawerCols.toFloat(), 3f..7f, "", tokens) { v -> vm.updateSettings { it.copy(appDrawerCols = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ИКОНОК ПРИЛОЖЕНИЙ", settings.appDrawerIconSize.toFloat(), 40f..84f, "DP", tokens) { v -> vm.updateSettings { it.copy(appDrawerIconSize = v.roundToInt()) } }
+        }
+    }
 
     if (showDrawerSvgPicker) {
         IconPickerDialog(tokens = tokens, onDismiss = { showDrawerSvgPicker = false }) { chosenVec ->
+            drawerIconInput = chosenVec
             vm.updateSettings(true) { it.copy(appDrawerIcon = chosenVec) }
             showDrawerSvgPicker = false
         }
@@ -714,9 +803,8 @@ private fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems: 
                                 when {
                                     isCat -> { filterQuery = ""; vm.manageParentId.value = item.id }
                                     item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
-                                    item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
-                                item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
-                                    item.type == "app" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
+                                    item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
+                                    item.type == "app" || item.type == "drawer" || item.type == "settings" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
                                     else -> vm.actionSheetItemId.value = item.id
                                 }
                             }.padding(horizontal = 8.dp, vertical = 7.dp),
@@ -725,9 +813,7 @@ private fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems: 
                         ) {
                             MenuItemIconBox(item.icon, item.type, item.packageName, 24.dp, tokens)
                             Text((if (item.locked) "🔒 " else "") + item.title.ifBlank { "БЕЗ НАЗВАНИЯ" }, color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            if (isCat) {
-                                Text("${allItems.count { it.parentId == item.id }}", color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            }
+                            if (isCat) Text("${allItems.count { it.parentId == item.id }}", color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         }
 
                         Box(
@@ -740,9 +826,8 @@ private fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems: 
                             when {
                                 isCat -> { vm.editingCategoryId.value = item.id; vm.categoryEditorParentId.value = item.parentId; vm.showCategoryEditor.value = true }
                                 item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
-                                    item.type == "python" -> { vm.editingPythonId.value = item.id; vm.pythonEditorParentId.value = item.parentId; vm.showPythonEditor.value = true }
                                 item.type == "block" -> { vm.editingBlockId.value = item.id; vm.blockEditorParentId.value = item.parentId; vm.prefillBlockCode.value = null; vm.showBlockEditor.value = true }
-                                item.type == "app" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
+                                item.type == "app" || item.type == "drawer" || item.type == "settings" -> { vm.editingAppId.value = item.id; vm.showAppEditor.value = true }
                                 else -> vm.actionSheetItemId.value = item.id
                             }
                         }

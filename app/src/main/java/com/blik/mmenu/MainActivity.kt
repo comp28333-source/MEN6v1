@@ -332,6 +332,12 @@ class MainActivity : FragmentActivity() {
         LaunchedEffect(settings.screenOrientation) {
             SystemBarsUtils.applyScreenOrientation(this@MainActivity, settings.screenOrientation)
         }
+        LaunchedEffect(pickedDrawerIconUrl) {
+            if (!pickedDrawerIconUrl.isNullOrBlank()) {
+                vm.updateSettings(true) { it.copy(appDrawerIcon = pickedDrawerIconUrl!!) }
+                pickedDrawerIconUrl = null
+            }
+        }
 
         val webPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             val req = pendingWebPermRequest
@@ -576,6 +582,7 @@ class MainActivity : FragmentActivity() {
                     passwordHash = passwordHash,
                     storageSizeLabel = storageSizeLabel,
                     unreadCounts = unreadCounts,
+                    onRequestPickDrawerPhoto = { iconPickTarget = "drawer"; iconPhotoPicker.launch("image/*") },
                     widgetViewFactory = { item -> getOrCreateWidgetView(item, settings.desktopCols, settings.desktopRows) }
                 )
 

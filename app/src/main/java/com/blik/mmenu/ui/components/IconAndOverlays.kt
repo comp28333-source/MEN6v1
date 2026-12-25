@@ -486,6 +486,7 @@ fun OsStatusBar(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OsDockBar(
     settings: MenuSettings,
@@ -503,6 +504,7 @@ fun OsDockBar(
     onMoveDockSlot: (String, Int) -> Unit,
     onDragDockToDesktop: (String, Offset) -> Unit,
     onOpenAppDrawer: () -> Unit,
+    onDrawerBtnLongClick: () -> Unit = {},
     onTasksClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -719,7 +721,7 @@ fun OsDockBar(
                                     if (noIconBg) Modifier
                                     else Modifier.neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.6f, surfaceColor = surfColor)
                                 )
-                                .clickable(onClick = onOpenAppDrawer)
+                                .combinedClickable(onClick = onOpenAppDrawer, onLongClick = onDrawerBtnLongClick)
                                 .padding(if (noIconBg) 2.dp else 4.dp),
                             contentAlignment = Alignment.Center
                         ) {

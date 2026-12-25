@@ -284,16 +284,11 @@ fun ActionSheetModal(
                     onDismiss()
                     vm.editingWidgetId.value = item.id
                 }
-            } else if (isApp) {
+            } else if (isApp || item.type == "settings" || item.type == "drawer") {
                 SheetActionBtn("✎ Иконка, название и настройки", tokens) {
                     onDismiss()
                     vm.editingAppId.value = item.id
                     vm.showAppEditor.value = true
-                }
-            } else if (item.type == "settings" || item.type == "drawer") {
-                SheetActionBtn("✎ Переименовать ярлык", tokens) {
-                    renameDraft = item.title
-                    showRenameApp = true
                 }
             } else {
                 SheetActionBtn("✎ Редактировать", tokens) {
