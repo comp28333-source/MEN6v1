@@ -559,6 +559,7 @@ fun DesktopWallpaperLayer(
                     }
 
                     TextureView(ctx).apply {
+                        val tv = this
                         layoutParams = ViewGroup.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -572,11 +573,11 @@ fun DesktopWallpaperLayer(
                                         isLooping = true
                                         setVolume(0f, 0f)
                                         setOnPreparedListener { prepared ->
-                                            applyCrop(this@apply, prepared.videoWidth, prepared.videoHeight)
+                                            applyCrop(tv, prepared.videoWidth, prepared.videoHeight)
                                             if (!isPaused) prepared.start()
                                         }
                                         setOnVideoSizeChangedListener { _, vw, vh ->
-                                            applyCrop(this@apply, vw, vh)
+                                            applyCrop(tv, vw, vh)
                                         }
                                         prepareAsync()
                                     }
@@ -585,7 +586,7 @@ fun DesktopWallpaperLayer(
                             }
                             override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {
                                 playerRef?.let { mp ->
-                                    runCatching { applyCrop(this@apply, mp.videoWidth, mp.videoHeight) }
+                                    runCatching { applyCrop(tv, mp.videoWidth, mp.videoHeight) }
                                 }
                             }
                             override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
