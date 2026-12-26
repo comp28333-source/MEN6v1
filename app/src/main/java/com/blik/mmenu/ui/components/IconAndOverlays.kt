@@ -1,6 +1,10 @@
 package com.blik.mmenu.ui.components
 
+import android.graphics.BlurMaskFilter
 import android.media.AudioManager
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import android.net.TrafficStats
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.RepeatMode
@@ -32,6 +36,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
@@ -517,10 +522,12 @@ fun OsDockBar(
     val totalSlots = cols * rows
 
     val dockAlpha = if (settings.dockStyle == "transparent") 0f else (settings.dockOpacity.coerceIn(0, 100) / 100f)
-    val dockCorner = if (settings.dockStyle == "bar") tokens.radiusDp * 0.85f else tokens.radiusDp * 1.4f
+    val dockCorner = settings.dockCornerRadiusDp.coerceIn(0, 36).dp
     val btnSize = settings.dockIconSize.coerceIn(28, 64).dp
     val iconInnerSize = (settings.dockIconSize * 0.74f).dp
-    val surfColor = tokens.surface.copy(alpha = dockAlpha)
+    val baseBg = if (settings.dockCustomColors) parseHexColor(settings.dockBgHex, tokens.surface) else tokens.surface
+    val surfColor = baseBg.copy(alpha = dockAlpha)
+    val customBorderCol = if (settings.dockCustomColors) parseHexColor(settings.dockBorderHex, tokens.accent) else tokens.accent
 
     val slotMap = remember(dockItems, pinnedItems, totalSlots) {
         val m = mutableMapOf<Int, MenuItem>()
@@ -546,30 +553,101 @@ fun OsDockBar(
     val curHover = hoveredDockSlot ?: internalHoverSlot
 
     val effectiveRunning = if (settings.dockShowRunning) runningExtraItems else emptyList()
-
     val dockFullyTransparent = settings.dockStyle == "transparent" || settings.dockOpacity <= 0
-    val noIconBg = settings.dockNoIconBg
+    val dockShape = RoundedCornerShape(dockCorner)
+
+    val containerModifier = if (dockFullyTransparent) {
+        Modifier
+    } else {
+        when (settings.dockStyle) {
+            "minimal" -> Modifier
+                .clip(dockShape)
+                .background(surfColor)
+                .then(if (settings.dockShowBorder) Modifier.border(0.75.dp, if (settings.dockCustomColors) customBorderCol.copy(alpha = 0.45f) else tokens.borderColor, dockShape) else Modifier)
+            "glass", "macos" -> {
+                val rim = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = if (tokens.isDark) 0.35f else 0.85f), Color.White.copy(alpha = 0.08f))
+                )
+                val fill = Brush.verticalGradient(
+                    colors = listOf(Color.White.copy(alpha = 0.16f * dockAlpha), surfColor, surfColor.copy(alpha = (dockAlpha * 0.92f).coerceIn(0f, 1f)))
+                )
+                Modifier
+                    .clip(dockShape)
+                    .background(fill)
+                    .then(if (settings.dockShowBorder) Modifier.border(1.dp, rim, dockShape) else Modifier)
+            }
+            "aero" -> {
+                val fill = Brush.verticalGradient(
+                    0.0f to Color.White.copy(alpha = 0.36f * dockAlpha),
+                    0.46f to surfColor.copy(alpha = (dockAlpha * 0.9f).coerceIn(0f, 1f)),
+                    0.48f to surfColor,
+                    1.0f to tokens.surfaceAlt.copy(alpha = dockAlpha)
+                )
+                Modifier
+                    .clip(dockShape)
+                    .background(fill)
+                    .then(if (settings.dockShowBorder) Modifier.border(1.1.dp, Color.White.copy(alpha = 0.45f), dockShape) else Modifier)
+            }
+            "neon" -> {
+                val neonCol = if (settings.dockCustomColors) customBorderCol else tokens.accent
+                Modifier
+                    .drawWithCache {
+                        val rPx = dockCorner.toPx()
+                        val np = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            color = neonCol.copy(alpha = 0.55f).toArgb()
+                            maskFilter = BlurMaskFilter(11f * density, BlurMaskFilter.Blur.NORMAL)
+                        }
+                        onDrawBehind {
+                            drawIntoCanvas { c -> c.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, rPx, rPx, np) }
+                        }
+                    }
+                    .clip(dockShape)
+                    .background(surfColor)
+                    .border(1.5.dp, neonCol, dockShape)
+            }
+            "win11" -> {
+                Modifier
+                    .clip(dockShape)
+                    .background(surfColor)
+                    .then(if (settings.dockShowBorder) Modifier.border(1.dp, tokens.borderColor, dockShape) else Modifier)
+            }
+            else -> {
+                Modifier.neuRaised(
+                    tokens,
+                    cornerRadius = dockCorner,
+                    depthScale = 0.78f,
+                    surfaceColor = surfColor,
+                    customBorder = if (!settings.dockShowBorder) Color.Transparent else if (settings.dockCustomColors) customBorderCol else null
+                )
+            }
+        }
+    }
+
+    val labelSp = (settings.dockLabelFontSize.coerceIn(8, 15) / tokens.uiScale).sp
+
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(bottom = settings.dockPadBottomDp.coerceIn(0, 36).dp)
+            .padding(
+                start = settings.dockMarginX.coerceIn(0, 48).dp,
+                end = settings.dockMarginX.coerceIn(0, 48).dp,
+                bottom = settings.dockPadBottomDp.coerceIn(0, 40).dp
+            )
             .onGloballyPositioned { coords ->
                 val r = coords.boundsInRoot()
                 myDockBounds = r
                 onDockBoundsChanged(r)
             }
-            .then(
-                if (dockFullyTransparent) Modifier
-                else Modifier.neuRaised(tokens, cornerRadius = dockCorner, depthScale = 0.78f, surfaceColor = surfColor)
-            )
-            .padding(horizontal = 8.dp, vertical = if (dockFullyTransparent) 2.dp else 6.dp),
+            .then(containerModifier)
+            .padding(horizontal = 8.dp, vertical = if (dockFullyTransparent) 2.dp else settings.dockPaddingY.coerceIn(2, 20).dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         for (r in 0 until rows) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(settings.dockIconSpacing.coerceIn(0, 20).dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 for (c in 0 until cols) {
@@ -588,6 +666,7 @@ fun OsDockBar(
                         contentAlignment = Alignment.Center
                     ) {
                         if (item != null) {
+                            val hideBg = if (item.type == "drawer") settings.dockDrawerNoIconBg else settings.dockNoIconBg
                             var dragOffset by remember(item.id) { mutableStateOf(Offset.Zero) }
                             var isDraggingThis by remember(item.id) { mutableStateOf(false) }
                             var suppressTap by remember(item.id) { mutableStateOf(false) }
@@ -662,30 +741,36 @@ fun OsDockBar(
                                     btnSize = btnSize,
                                     iconInnerSize = iconInnerSize,
                                     dockAlpha = dockAlpha,
+                                    tileShapeMode = settings.dockTileShape,
                                     isRunning = openWindowIds.contains(item.id),
                                     isHighlighted = isHover,
-                                    noIconBg = noIconBg,
+                                    noIconBg = hideBg,
                                     tokens = tokens
                                 )
                                 if (settings.dockShowLabels) {
                                     Text(
                                         text = tokens.formatText(item.title),
                                         color = tokens.text,
-                                        fontSize = ((tokens.desktopFontSp * 0.88f).coerceAtLeast(8f) / tokens.uiScale).sp,
+                                        fontSize = labelSp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
                         } else if (settings.dockShowEmptyAdd || isHover) {
+                            val slotShape = when (settings.dockTileShape) {
+                                "circle" -> CircleShape
+                                "square" -> RoundedCornerShape(4.dp)
+                                else -> RoundedCornerShape(tokens.radiusDp * 0.9f)
+                            }
                             Box(
                                 modifier = Modifier
                                     .size(btnSize)
-                                    .clip(RoundedCornerShape(tokens.radiusDp * 0.9f))
+                                    .clip(slotShape)
                                     .border(
                                         1.dp,
                                         if (isHover) tokens.accent else tokens.borderColor.copy(alpha = 0.4f),
-                                        RoundedCornerShape(tokens.radiusDp * 0.9f)
+                                        slotShape
                                     )
                                     .background(if (isHover) tokens.accent.copy(alpha = 0.16f) else Color.Transparent)
                                     .clickable { onEmptySlotClick(slotIdx) },
@@ -699,7 +784,6 @@ fun OsDockBar(
                     }
                 }
 
-                // Служебные кнопки справа в первой строке (Шторка приложений + Фоновые блоки + Диспетчер окон)
                 if (r == 0) {
                     effectiveRunning.forEach { runItem ->
                         Box(modifier = Modifier.clickable { onItemClick(runItem) }) {
@@ -708,21 +792,28 @@ fun OsDockBar(
                                 btnSize = btnSize,
                                 iconInnerSize = iconInnerSize,
                                 dockAlpha = dockAlpha,
+                                tileShapeMode = settings.dockTileShape,
                                 isRunning = true,
                                 isHighlighted = false,
-                                noIconBg = noIconBg,
+                                noIconBg = settings.dockNoIconBg,
                                 tokens = tokens
                             )
                         }
                     }
                     if (settings.dockShowTasksBtn && openWindowIds.isNotEmpty()) {
+                        val tShape = when (settings.dockTileShape) {
+                            "circle" -> CircleShape
+                            "square" -> RoundedCornerShape(4.dp)
+                            else -> RoundedCornerShape(tokens.radiusDp * 0.9f)
+                        }
                         Box(
                             modifier = Modifier
                                 .size(btnSize)
                                 .then(
-                                    if (noIconBg) Modifier
-                                    else Modifier.neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.9f, depthScale = 0.6f, surfaceColor = surfColor)
+                                    if (settings.dockNoIconBg) Modifier
+                                    else Modifier.neuRaised(tokens, cornerRadius = if (settings.dockTileShape == "circle") btnSize / 2 else tokens.radiusDp * 0.9f, depthScale = 0.6f, surfaceColor = surfColor)
                                 )
+                                .clip(tShape)
                                 .clickable(onClick = onTasksClick),
                             contentAlignment = Alignment.Center
                         ) {
@@ -731,6 +822,15 @@ fun OsDockBar(
                     }
                 }
             }
+        }
+        if (settings.dockStyle == "win11" && !dockFullyTransparent) {
+            Box(
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(2.5.dp)
+                    .clip(CircleShape)
+                    .background(if (settings.dockCustomColors) customBorderCol else tokens.accent)
+            )
         }
     }
 }
@@ -741,21 +841,29 @@ private fun DockTileBox(
     btnSize: Dp,
     iconInnerSize: Dp,
     dockAlpha: Float,
+    tileShapeMode: String,
     isRunning: Boolean,
     isHighlighted: Boolean,
     noIconBg: Boolean,
     tokens: NeuThemeTokens
 ) {
     val tileSurf = tokens.surface.copy(alpha = if (dockAlpha <= 0.05f) 0f else dockAlpha)
+    val cornerDp = when (tileShapeMode) {
+        "circle" -> btnSize / 2
+        "square" -> 4.dp
+        else -> tokens.radiusDp * 0.9f
+    }
+    val shape = RoundedCornerShape(cornerDp)
+
     Box(
         modifier = Modifier
             .size(btnSize)
             .then(
                 if (noIconBg && !isHighlighted) Modifier
-                else if (noIconBg && isHighlighted) Modifier.border(2.dp, tokens.accent, RoundedCornerShape(tokens.radiusDp * 0.9f))
+                else if (noIconBg && isHighlighted) Modifier.border(2.dp, tokens.accent, shape)
                 else Modifier.neuRaised(
                     tokens,
-                    cornerRadius = tokens.radiusDp * 0.9f,
+                    cornerRadius = cornerDp,
                     depthScale = 0.6f,
                     surfaceColor = tileSurf,
                     customBorder = if (isHighlighted) tokens.accent else null

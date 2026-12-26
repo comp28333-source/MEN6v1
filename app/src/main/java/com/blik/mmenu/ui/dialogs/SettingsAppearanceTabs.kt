@@ -525,29 +525,101 @@ internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: 
     var drawerIconInput by remember(settings.appDrawerIcon) {
         mutableStateOf(if (settings.appDrawerIcon.startsWith("data:image/") || settings.appDrawerIcon.startsWith("file://")) "" else settings.appDrawerIcon)
     }
+    var dockBgInput by remember(settings.dockBgHex) { mutableStateOf(settings.dockBgHex.uppercase()) }
+    var dockBorderInput by remember(settings.dockBorderHex) { mutableStateOf(settings.dockBorderHex.uppercase()) }
+
+    val dockStyles = listOf(
+        "pill" to "Пилюля",
+        "bar" to "Полоса",
+        "transparent" to "100% Прозр.",
+        "glass" to "Стекло",
+        "aero" to "Aero Блик",
+        "macos" to "macOS Док",
+        "neon" to "Неон-рамка",
+        "win11" to "Win 11",
+        "minimal" to "Минимал"
+    )
+    val colorSwatches = remember {
+        listOf("#181C23", "#202630", "#FFFFFF", "#000000", "#0F172A", "#007AFF", "#10B981", "#A855F7", "#F43F5E", "#38BDF8")
+    }
 
     Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         NeuSectionLabel("НИЖНИЙ ДОК", tokens)
         NeuCheckRow("ПОКАЗЫВАТЬ НИЖНИЙ ДОК", settings.showDock, tokens) { v -> vm.updateSettings(true) { it.copy(showDock = v) } }
-        NeuCheckRow("УБРАТЬ КВАДРАТЫ ВОКРУГ ИКОНОК В ДОКЕ", settings.dockNoIconBg, tokens) { v -> vm.updateSettings(true) { it.copy(dockNoIconBg = v) } }
+        NeuCheckRow("УБРАТЬ КВАДРАТЫ ВОКРУГ ИКОНОК", settings.dockNoIconBg, tokens) { v -> vm.updateSettings(true) { it.copy(dockNoIconBg = v) } }
+        NeuCheckRow("УБРАТЬ КВАДРАТ ВОКРУГ КНОПКИ ПРИЛОЖЕНИЙ", settings.dockDrawerNoIconBg, tokens) { v -> vm.updateSettings(true) { it.copy(dockDrawerNoIconBg = v) } }
+
         NeuActionPill("✨ 100% Прозрачный Док (без фона и рамки)", tokens, isPrimary = settings.dockStyle == "transparent" || settings.dockOpacity == 0, modifier = Modifier.fillMaxWidth()) {
-            vm.updateSettings(true) { it.copy(dockStyle = "transparent", dockOpacity = 0, dockNoIconBg = true) }
+            vm.updateSettings(true) { it.copy(dockStyle = "transparent", dockOpacity = 0, dockNoIconBg = true, dockDrawerNoIconBg = true) }
         }
+
+        NeuSectionLabel("ТЕМА И СТИЛЬ ОФОРМЛЕНИЯ ДОКА (9 СТИЛЕЙ)", tokens)
+        dockStyles.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { (k, lbl) ->
+                    NeuChoiceChip(lbl, settings.dockStyle == k, tokens, Modifier.weight(1f)) {
+                        vm.updateSettings(true) {
+                            it.copy(
+                                dockStyle = k,
+                                dockOpacity = if (k == "transparent") 0 else if (it.dockOpacity == 0) 88 else it.dockOpacity
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        NeuSectionLabel("ФОРМА ЯЧЕЕК (КОГДА КВАДРАТЫ ВКЛЮЧЕНЫ)", tokens)
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuChoiceChip("Пилюля", settings.dockStyle == "pill", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "pill", dockOpacity = if (it.dockOpacity == 0) 90 else it.dockOpacity) } }
-            NeuChoiceChip("Полоса", settings.dockStyle == "bar", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "bar", dockOpacity = if (it.dockOpacity == 0) 90 else it.dockOpacity) } }
-            NeuChoiceChip("Прозрач.", settings.dockStyle == "transparent", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockStyle = "transparent", dockOpacity = 0) } }
+            NeuChoiceChip("Скругл.", settings.dockTileShape == "rounded", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockTileShape = "rounded") } }
+            NeuChoiceChip("Круг", settings.dockTileShape == "circle", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockTileShape = "circle") } }
+            NeuChoiceChip("Квадрат", settings.dockTileShape == "square", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(dockTileShape = "square") } }
         }
-        NeuSliderRow("ПРОЗРАЧНОСТЬ ДОКА (0% = БЕЗ ФОНА)", settings.dockOpacity.toFloat(), 0f..100f, "%", tokens) { v ->
-            val pVal = v.roundToInt()
-            vm.updateSettings { it.copy(dockOpacity = pVal, dockStyle = if (pVal == 0) "transparent" else if (it.dockStyle == "transparent") "pill" else it.dockStyle) }
+
+        NeuCheckRow("СВОИ ЦВЕТА ФОНА И РАМКИ ДОКА", settings.dockCustomColors, tokens) { v -> vm.updateSettings(true) { it.copy(dockCustomColors = v) } }
+        if (settings.dockCustomColors) {
+            Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                NeuSectionLabel("Цвет фона Дока", tokens, dockBgInput)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    colorSwatches.take(6).forEach { hex ->
+                        Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(parseHexColor(hex)).border(1.5.dp, Color.Gray, CircleShape).clickable {
+                            dockBgInput = hex; vm.updateSettings(true) { it.copy(dockBgHex = hex) }
+                        })
+                    }
+                }
+                NeuInputField(dockBgInput, { v -> dockBgInput = v; if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(dockBgHex = v) } }, "#202630", tokens)
+
+                NeuSectionLabel("Цвет рамки / неона Дока", tokens, dockBorderInput)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    colorSwatches.drop(4).forEach { hex ->
+                        Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(parseHexColor(hex)).border(1.5.dp, Color.Gray, CircleShape).clickable {
+                            dockBorderInput = hex; vm.updateSettings(true) { it.copy(dockBorderHex = hex) }
+                        })
+                    }
+                }
+                NeuInputField(dockBorderInput, { v -> dockBorderInput = v; if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(dockBorderHex = v) } }, "#007AFF", tokens)
+            }
         }
-        NeuSliderRow("СТОЛБЦОВ В СЕТКЕ ДОКА", settings.dockCols.toFloat(), 3f..8f, "", tokens) { v -> vm.updateSettings { it.copy(dockCols = v.roundToInt()) } }
-        NeuSliderRow("СТРОК В СЕТКЕ ДОКА", settings.dockRows.toFloat(), 1f..2f, "", tokens) { v -> vm.updateSettings { it.copy(dockRows = v.roundToInt()) } }
-        NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 28f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
-        NeuSliderRow("ОТСТУП СНИЗУ", settings.dockPadBottomDp.toFloat(), 0f..36f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockPadBottomDp = v.roundToInt()) } }
+
+        NeuSectionLabel("ГЕОМЕТРИЯ И СЕТКА ДОКА", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NeuSliderRow("ПРОЗРАЧНОСТЬ ДОКА (0% = БЕЗ ФОНА)", settings.dockOpacity.toFloat(), 0f..100f, "%", tokens) { v ->
+                val pVal = v.roundToInt()
+                vm.updateSettings { it.copy(dockOpacity = pVal, dockStyle = if (pVal == 0) "transparent" else if (it.dockStyle == "transparent") "pill" else it.dockStyle) }
+            }
+            NeuSliderRow("СТОЛБЦОВ В СЕТКЕ ДОКА", settings.dockCols.toFloat(), 3f..8f, "", tokens) { v -> vm.updateSettings { it.copy(dockCols = v.roundToInt()) } }
+            NeuSliderRow("СТРОК В СЕТКЕ ДОКА", settings.dockRows.toFloat(), 1f..2f, "", tokens) { v -> vm.updateSettings { it.copy(dockRows = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 28f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
+            NeuSliderRow("ИНТЕРВАЛ МЕЖДУ ИКОНКАМИ", settings.dockIconSpacing.toFloat(), 0f..20f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSpacing = v.roundToInt()) } }
+            NeuSliderRow("СКРУГЛЕНИЕ ДОКА", settings.dockCornerRadiusDp.toFloat(), 0f..36f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockCornerRadiusDp = v.roundToInt()) } }
+            NeuSliderRow("ОТСТУП СЛЕВА/СПРАВА (ШИРИНА)", settings.dockMarginX.toFloat(), 0f..48f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockMarginX = v.roundToInt()) } }
+            NeuSliderRow("ВНУТРЕННЯЯ ВЫСОТА (ОТСТУП ВЕРХ/НИЗ)", settings.dockPaddingY.toFloat(), 2f..20f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockPaddingY = v.roundToInt()) } }
+            NeuSliderRow("ОТСТУП СНИЗУ ЭКРАНА", settings.dockPadBottomDp.toFloat(), 0f..40f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockPadBottomDp = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ШРИФТА ПОДПИСЕЙ ДОКА", settings.dockLabelFontSize.toFloat(), 8f..15f, "SP", tokens) { v -> vm.updateSettings { it.copy(dockLabelFontSize = v.roundToInt()) } }
+        }
 
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            NeuCheckRow("Показывать рамку вокруг Дока", settings.dockShowBorder, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowBorder = v) } }
             NeuCheckRow("Показывать подписи под иконками", settings.dockShowLabels, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowLabels = v) } }
             NeuCheckRow("Показывать пустые ячейки «+» для добавления", settings.dockShowEmptyAdd, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowEmptyAdd = v) } }
             NeuCheckRow("Показывать фоновые запущенные блоки", settings.dockShowRunning, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowRunning = v) } }
@@ -558,7 +630,7 @@ internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: 
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NeuCheckRow("ПОКАЗЫВАТЬ КНОПКУ ПРИЛОЖЕНИЙ", settings.appDrawerDockBtn, tokens) { v -> vm.setAppDrawerButtonVisible(v) }
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 50.dp, tokens, bareIcon = settings.dockNoIconBg)
+                MenuItemIconBox(settings.appDrawerIcon, "drawer", "", 50.dp, tokens, bareIcon = settings.dockDrawerNoIconBg)
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NeuActionPill("✨ Иконки", tokens, modifier = Modifier.weight(1f)) { showDrawerSvgPicker = true }
