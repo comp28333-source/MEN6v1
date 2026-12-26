@@ -347,7 +347,7 @@ fun OsStatusBar(
 
     val barAlpha = if (settings.statusBarStyle == "transparent") 0f else (settings.statusBarOpacity.coerceIn(0, 100) / 100f)
     val corner = if (settings.statusBarStyle == "bar") tokens.radiusDp * 0.7f else 999.dp
-    val fs = settings.statusBarFontSize.coerceIn(9, 16)
+    val fs = (settings.statusBarFontSize.coerceIn(8, 18) / tokens.uiScale)
     val iconSz = (fs + 3).dp
     val surfColor = tokens.surface.copy(alpha = barAlpha)
     val barMinH = settings.statusBarHeightDp.coerceIn(22, 56).dp
@@ -669,7 +669,7 @@ fun OsDockBar(
                                     Text(
                                         text = tokens.formatText(item.title),
                                         color = tokens.text,
-                                        fontSize = 10.sp,
+                                        fontSize = ((tokens.desktopFontSp * 0.88f).coerceAtLeast(8f) / tokens.uiScale).sp,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

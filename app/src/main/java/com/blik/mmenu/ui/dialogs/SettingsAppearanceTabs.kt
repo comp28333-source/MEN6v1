@@ -50,6 +50,12 @@ internal fun ThemesAndStyleSettingsTab(
     tokens: NeuThemeTokens
 ) {
     val importedThemes by vm.importedThemes.collectAsState()
+    var manageThemesMode by remember { mutableStateOf(false) }
+    val hiddenThemes = remember(settings.hiddenBuiltinThemes) { settings.hiddenBuiltinThemes.toSet() }
+    val visibleBuiltinEntries = remember(hiddenThemes) {
+        AppPresets.THEMES.entries.filterNot { hiddenThemes.contains(it.key) }
+    }
+
     val accentSwatches = remember {
         listOf("#007aff", "#00b4d8", "#10b981", "#a855f7", "#f43f5e", "#d97706", "#eab308", "#ec4899")
     }
@@ -59,7 +65,36 @@ internal fun ThemesAndStyleSettingsTab(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        NeuSectionLabel("ИМПОРТ И ЭКСПОРТ СВОИХ ТЕМ", tokens)
+        NeuSectionLabel("ШРИФТ И РАЗМЕРЫ ТЕКСТА (ДЛЯ ВСЕГО)", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("system" to "System", "roboto" to "Roboto", "serif" to "Serif", "monospace" to "Mono").forEach { (k, lbl) ->
+                    NeuChoiceChip(lbl, settings.fontFamily == k, tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(fontFamily = k) } }
+                }
+            }
+            NeuSliderRow("РАЗМЕР ВСЕХ МЕНЮ, НАСТРОЕК И ДИАЛОГОВ", settings.uiFontScale.toFloat(), 75f..150f, "%", tokens) { v ->
+                vm.updateSettings { it.copy(uiFontScale = v.roundToInt()) }
+            }
+            NeuSliderRow("ПОДПИСИ ИКОНОК (СТОЛ / ПАПКИ / ДОК / ПРИЛ.)", settings.desktopFontSize.toFloat(), 8f..22f, "SP", tokens) { v ->
+                vm.updateSettings { it.copy(desktopFontSize = v.roundToInt()) }
+            }
+            NeuSliderRow("РАЗМЕР ТЕКСТА СПИСКОВ И HTML-БЛОКОВ", settings.fontSize.toFloat(), 10f..28f, "SP", tokens) { v ->
+                vm.updateSettings { it.copy(fontSize = v.roundToInt()) }
+            }
+            NeuSliderRow("РАЗМЕР ТЕКСТА СТАТУС-БАРА", settings.statusBarFontSize.toFloat(), 8f..18f, "SP", tokens) { v ->
+                vm.updateSettings { it.copy(statusBarFontSize = v.roundToInt()) }
+            }
+            NeuSliderRow("ИНТЕРВАЛ БУКВ", settings.letterSpacing, 0f..4f, "SP", tokens, stepDecimals = 1) { v ->
+                vm.updateSettings { it.copy(letterSpacing = (v * 2f).roundToInt() / 2f) }
+            }
+            NeuSliderRow("ВЫСОТА ПУНКТОВ (СПИСОК)", settings.itemPadY.toFloat(), 8f..26f, "DP", tokens) { v ->
+                vm.updateSettings { it.copy(itemPadY = v.roundToInt()) }
+            }
+            NeuCheckRow("ЗАГЛАВНЫЕ БУКВЫ (CAPS)", settings.uppercase, tokens) { v -> vm.updateSettings(true) { it.copy(uppercase = v) } }
+            NeuCheckRow("3D ТЕНЬ ТЕКСТА", settings.textShadow, tokens) { v -> vm.updateSettings(true) { it.copy(textShadow = v) } }
+        }
+
+        NeuSectionLabel("УПРАВЛЕНИЕ ТЕМАМИ", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 NeuActionPill("📥 Импорт темы", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
@@ -70,63 +105,106 @@ internal fun ThemesAndStyleSettingsTab(
                     vm.exportModalData.value = "theme-${System.currentTimeMillis()}.bltheme.json" to json
                 }
             }
-            if (importedThemes.isNotEmpty()) {
-                importedThemes.forEach { pack ->
-                    val active = settings.theme == "imported" && settings.activeCustomThemeId == pack.id
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .neuRaised(tokens, depthScale = 0.55f, customBorder = if (active) tokens.accent else null)
-                            .clickable { vm.applyCustomThemePack(pack) }
-                            .padding(horizontal = 10.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
-                            Box(
-                                modifier = Modifier
-                                    .size(16.dp)
-                                    .clip(CircleShape)
-                                    .background(Brush.linearGradient(listOf(parseHexColor(pack.surfaceHex), parseHexColor(pack.accentHex))))
-                                    .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
-                            )
-                            Text(
-                                text = pack.name + (if (pack.author.isNotBlank()) " (${pack.author})" else ""),
-                                color = if (active) tokens.accent else tokens.text,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Text(
-                            text = "✕",
-                            color = tokens.danger,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.clickable { vm.deleteCustomThemePack(pack.id) }.padding(horizontal = 6.dp)
-                        )
-                    }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill(
+                    text = if (manageThemesMode) "✓ Готово (удаление)" else "🗑 Удалить ненужные",
+                    tokens = tokens,
+                    isDanger = manageThemesMode,
+                    modifier = Modifier.weight(1f)
+                ) { manageThemesMode = !manageThemesMode }
+                NeuActionPill("✨ Только простые", tokens, modifier = Modifier.weight(1f)) {
+                    vm.keepOnlySimpleThemes()
+                }
+            }
+            if (hiddenThemes.isNotEmpty()) {
+                NeuActionPill("↺ Восстановить скрытые темы (${hiddenThemes.size})", tokens, modifier = Modifier.fillMaxWidth()) {
+                    vm.restoreAllBuiltinThemes()
                 }
             }
         }
 
-        NeuSectionLabel("ВСТРОЕННЫЕ ТЕМЫ (${AppPresets.THEMES.size} ШТ.)", tokens)
-        val themeEntries = remember { AppPresets.THEMES.entries.toList() }
-        themeEntries.chunked(2).forEach { rowItems ->
+        if (importedThemes.isNotEmpty()) {
+            NeuSectionLabel("ЗАГРУЖЕННЫЕ ТЕМЫ (${importedThemes.size})", tokens)
+            importedThemes.forEach { pack ->
+                val active = settings.theme == "imported" && settings.activeCustomThemeId == pack.id
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .neuRaised(tokens, depthScale = 0.55f, customBorder = if (active) tokens.accent else null)
+                        .clickable { vm.applyCustomThemePack(pack) }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.weight(1f)) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(Brush.linearGradient(listOf(parseHexColor(pack.surfaceHex), parseHexColor(pack.accentHex))))
+                                .border(1.dp, Color.White.copy(alpha = 0.4f), CircleShape)
+                        )
+                        Text(
+                            text = pack.name + (if (pack.author.isNotBlank()) " (${pack.author})" else ""),
+                            color = if (active) tokens.accent else tokens.text,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = "✕",
+                        color = tokens.danger,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.clickable { vm.deleteCustomThemePack(pack.id) }.padding(horizontal = 6.dp)
+                    )
+                }
+            }
+        }
+
+        NeuSectionLabel("СТАНДАРТНЫЕ И СТИЛЕВЫЕ ТЕМЫ (${visibleBuiltinEntries.size})", tokens)
+        visibleBuiltinEntries.chunked(2).forEach { rowItems ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 rowItems.forEach { (key, pal) ->
                     val dotSurf = parseHexColor(pal.surfaceHex)
                     val dotAcc = parseHexColor(pal.defaultAccent)
-                    NeuChoiceChip(
-                        label = pal.name,
-                        selected = !settings.customThemeColors && settings.theme == key,
-                        tokens = tokens,
-                        modifier = Modifier.weight(1f),
-                        leading = {
-                            Box(modifier = Modifier.size(15.dp).clip(CircleShape).background(Brush.linearGradient(listOf(dotSurf, dotAcc))).border(1.dp, Color.Gray.copy(alpha = 0.5f), CircleShape))
+                    val selected = !settings.customThemeColors && settings.theme == key
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.8f, depthScale = 0.65f, customBorder = if (selected) tokens.accent else null)
+                            .clickable {
+                                if (pal.renderStyle == "flat") {
+                                    vm.updateSettings(true) {
+                                        it.copy(
+                                            theme = key, activeCustomThemeId = "", customThemeColors = false,
+                                            neonPreset = "none", shadowDepth = 0, textShadow = false
+                                        )
+                                    }
+                                } else {
+                                    vm.updateSettings(true) { it.copy(theme = key, activeCustomThemeId = "", customThemeColors = false) }
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.weight(1f)) {
+                            Box(modifier = Modifier.size(14.dp).clip(CircleShape).background(Brush.linearGradient(listOf(dotSurf, dotAcc))).border(1.dp, Color.Gray.copy(alpha = 0.5f), CircleShape))
+                            Text(pal.name, color = if (selected) tokens.accent else tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
-                    ) { vm.updateSettings(true) { it.copy(theme = key, activeCustomThemeId = "", customThemeColors = false) } }
+                        if (manageThemesMode) {
+                            Text(
+                                text = "✕",
+                                color = tokens.danger,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.clickable { vm.hideBuiltinTheme(key) }.padding(start = 6.dp)
+                            )
+                        }
+                    }
                 }
                 if (rowItems.size == 1) Spacer(Modifier.weight(1f))
             }
@@ -201,19 +279,6 @@ internal fun ThemesAndStyleSettingsTab(
         NeuSliderRow("СКРУГЛИТЬ УГЛЫ", settings.radius.toFloat(), 0f..28f, "DP", tokens) { v -> vm.updateSettings { it.copy(radius = v.roundToInt()) } }
         NeuSliderRow("ГЛУБИНА 3D ТЕНИ", settings.shadowDepth.toFloat(), 0f..14f, "DP", tokens) { v -> vm.updateSettings { it.copy(shadowDepth = v.roundToInt()) } }
         NeuSliderRow("ИНТЕНСИВНОСТЬ ТЕНИ", settings.shadowIntensity.toFloat(), 0f..150f, "%", tokens) { v -> vm.updateSettings { it.copy(shadowIntensity = v.roundToInt()) } }
-
-        NeuSectionLabel("ШРИФТ И ТЕКСТ", tokens)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-            listOf("system" to "System", "roboto" to "Roboto", "serif" to "Serif", "monospace" to "Mono").forEach { (k, lbl) ->
-                NeuChoiceChip(lbl, settings.fontFamily == k, tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(fontFamily = k) } }
-            }
-        }
-        NeuSliderRow("РАЗМЕР ТЕКСТА", settings.fontSize.toFloat(), 12f..26f, "SP", tokens) { v -> vm.updateSettings { it.copy(fontSize = v.roundToInt()) } }
-        NeuSliderRow("ИНТЕРВАЛ БУКВ", settings.letterSpacing, 0f..4f, "SP", tokens, stepDecimals = 1) { v -> vm.updateSettings { it.copy(letterSpacing = (v * 2f).roundToInt() / 2f) } }
-        NeuSliderRow("ВЫСОТА ПУНКТОВ (СПИСОК)", settings.itemPadY.toFloat(), 8f..26f, "DP", tokens) { v -> vm.updateSettings { it.copy(itemPadY = v.roundToInt()) } }
-        NeuCheckRow("3D ТЕНЬ ТЕКСТА", settings.textShadow, tokens) { v -> vm.updateSettings(true) { it.copy(textShadow = v) } }
-        NeuCheckRow("ЗАГЛАВНЫЕ БУКВЫ (CAPS)", settings.uppercase, tokens) { v -> vm.updateSettings(true) { it.copy(uppercase = v) } }
-        NeuCheckRow("РАЗМЫТИЕ ФОНА (BLUR)", settings.backdropBlur, tokens) { v -> vm.updateSettings(true) { it.copy(backdropBlur = v) } }
     }
 }
 

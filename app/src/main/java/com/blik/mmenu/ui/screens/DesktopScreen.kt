@@ -1187,7 +1187,7 @@ fun DesktopTileContent(
             }
         }
 
-        val labelSize = (tokens.fontSizeSp * 0.65f).coerceIn(10f, 13f).sp
+        val labelSize = (tokens.desktopFontSp / tokens.uiScale).sp
         Text(
             text = tokens.formatText(item.title.ifBlank { if (item.type == "category") "ПАПКА" else "БЛОК" }),
             color = tokens.text, fontSize = labelSize, fontWeight = FontWeight.SemiBold,

@@ -225,7 +225,7 @@ fun AppDrawerOverlay(
                                 Text(
                                     text = tokens.formatText(app.label),
                                     color = tokens.text,
-                                    fontSize = 11.sp,
+                                    fontSize = (tokens.desktopFontSp / tokens.uiScale).sp,
                                     fontWeight = FontWeight.SemiBold,
                                     fontFamily = tokens.fontFamily,
                                     maxLines = 1,

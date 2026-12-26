@@ -262,7 +262,8 @@ fun MenuViewModel.renameActiveTitle(newTitle: String) {
 }
 
 fun MenuViewModel.cycleTheme() {
-    val keys = AppPresets.THEMES.keys.toList()
+    val hidden = _settings.value.hiddenBuiltinThemes.toSet()
+    val keys = AppPresets.THEMES.keys.filterNot { hidden.contains(it) }.ifEmpty { AppPresets.THEMES.keys.toList() }
     val activeCat = getActiveCategory()
     if (activeCat?.catSettings?.theme != null && activeCat.catSettings.theme != "inherit") {
         val idx = keys.indexOf(activeCat.catSettings.theme).coerceAtLeast(0)
@@ -1315,4 +1316,47 @@ fun MenuViewModel.buildCurrentThemePackJson(): String {
         wallpaperHtml3dCode = if (s.wallpaper == "html3d") s.wallpaperHtml3dCode else ""
     )
     return db.json.encodeToString(pack)
+}
+
+
+fun MenuViewModel.hideBuiltinTheme(themeKey: String) {
+    val curHidden = _settings.value.hiddenBuiltinThemes.toSet()
+    val visibleRemaining = AppPresets.THEMES.keys.filterNot { curHidden.contains(it) || it == themeKey }
+    if (visibleRemaining.isEmpty() && _importedThemes.value.isEmpty()) {
+        showToast("Должна остаться хотя бы одна тема")
+        return
+    }
+    val nextHidden = (curHidden + themeKey).toList()
+    val fallbackKey = visibleRemaining.firstOrNull()
+    updateSettings(true) { cur ->
+        val switchedTheme = if (cur.theme == themeKey) {
+            if (fallbackKey != null) fallbackKey else "imported"
+        } else cur.theme
+        val switchedId = if (cur.theme == themeKey && fallbackKey == null) {
+            _importedThemes.value.firstOrNull()?.id ?: ""
+        } else cur.activeCustomThemeId
+        cur.copy(hiddenBuiltinThemes = nextHidden, theme = switchedTheme, activeCustomThemeId = switchedId)
+    }
+    showToast("Тема удалена из списка")
+}
+
+fun MenuViewModel.keepOnlySimpleThemes() {
+    val simpleKeys = setOf("flat_dark", "flat_light", "flat_amoled")
+    val toHide = AppPresets.THEMES.keys.filterNot { simpleKeys.contains(it) }
+    updateSettings(true) { cur ->
+        val nextTheme = if (simpleKeys.contains(cur.theme) || cur.theme == "imported") cur.theme else "flat_dark"
+        cur.copy(
+            hiddenBuiltinThemes = toHide,
+            theme = nextTheme,
+            neonPreset = "none",
+            shadowDepth = 0,
+            textShadow = false
+        )
+    }
+    showToast("Оставлены только простые темы")
+}
+
+fun MenuViewModel.restoreAllBuiltinThemes() {
+    updateSettings(true) { it.copy(hiddenBuiltinThemes = emptyList()) }
+    showToast("Все стандартные темы восстановлены")
 }

@@ -85,6 +85,8 @@ data class NeuThemeTokens(
     val fontFamily: FontFamily,
     val cssFontFamily: String,
     val fontSizeSp: Float,
+    val desktopFontSp: Float,
+    val uiScale: Float,
     val letterSpacingSp: Float,
     val uppercase: Boolean,
     val textShadow: Shadow?,
@@ -250,7 +252,8 @@ fun resolveThemeTokens(eff: EffectiveSettings, customPack: CustomThemePack? = nu
     val (dr, dg, db) = hexToRgb(if (palette.isDark) "#000000" else "#A6B3C6")
 
     val neonPreset = AppPresets.NEON_PRESETS.find { it.key == base.neonPreset }
-    val neonRgb: Triple<Int, Int, Int>? = when (base.neonPreset) {
+    val isFlatStyle = palette.renderStyle == "flat"
+    val neonRgb: Triple<Int, Int, Int>? = if (isFlatStyle) null else when (base.neonPreset) {
         "none" -> null
         "blue", "yellow", "red", "green" -> {
             if (!palette.isDark && base.neonPreset == "yellow") Triple(235, 175, 0)
@@ -297,7 +300,7 @@ fun resolveThemeTokens(eff: EffectiveSettings, customPack: CustomThemePack? = nu
             FontFamily.Default to "'Segoe UI', Roboto, system-ui, sans-serif"
     }
 
-    val tShadow = if (base.textShadow) {
+    val tShadow = if (base.textShadow && !isFlatStyle) {
         Shadow(
             color = if (palette.isDark) Color.Black.copy(alpha = 0.85f) else Color.Black.copy(alpha = 0.18f),
             offset = Offset(1.5f, 1.5f),
@@ -326,10 +329,12 @@ fun resolveThemeTokens(eff: EffectiveSettings, customPack: CustomThemePack? = nu
         neonOuterAlpha = neonOuterAlpha,
         neonBlurMultiplier = neonStr,
         radiusDp = base.radius.dp,
-        shadowDepthDp = base.shadowDepth.dp,
+        shadowDepthDp = if (isFlatStyle) 0.dp else base.shadowDepth.dp,
         fontFamily = composeFont,
         cssFontFamily = cssFont,
         fontSizeSp = base.fontSize.toFloat(),
+        desktopFontSp = base.desktopFontSize.coerceIn(8, 22).toFloat(),
+        uiScale = base.uiFontScale.coerceIn(75, 150) / 100f,
         letterSpacingSp = base.letterSpacing,
         uppercase = base.uppercase,
         textShadow = tShadow,
@@ -349,7 +354,7 @@ fun resolveThemeTokens(eff: EffectiveSettings, customPack: CustomThemePack? = nu
         lightShadowCss = "rgba($lr,$lg,$lb,$lightA)",
         darkShadowCss = "rgba($dr,$dg,$db,$darkA)",
         radiusPx = base.radius,
-        shadowDepthPx = base.shadowDepth
+        shadowDepthPx = if (isFlatStyle) 0 else base.shadowDepth
     )
 }
 
@@ -434,6 +439,7 @@ fun Modifier.neuRaised(
             ),
             shape
         )
+        style == "flat" -> Modifier.border(0.75.dp, tokens.borderColor, shape)
         else -> Modifier.border(1.dp, tokens.borderColor, shape)
     }
 
@@ -464,7 +470,7 @@ fun Modifier.neuRaised(
                 }
             } else null
 
-            val neonPaint = if (tokens.neonColor != null && tokens.neonGlowAlpha > 0.01f) {
+            val neonPaint = if (style != "flat" && tokens.neonColor != null && tokens.neonGlowAlpha > 0.01f) {
                 val glowBlur = max(4f, 12f * density * tokens.neonBlurMultiplier)
                 android.graphics.Paint().apply {
                     isAntiAlias = true
@@ -725,5 +731,16 @@ fun DesktopWallpaperLayer(
 
 @Composable
 fun ProvideNeuTheme(tokens: NeuThemeTokens, content: @Composable () -> Unit) {
-    CompositionLocalProvider(LocalNeuTokens provides tokens, content = content)
+    val curDensity = androidx.compose.ui.platform.LocalDensity.current
+    val scaledDensity = remember(curDensity, tokens.uiScale) {
+        androidx.compose.ui.unit.Density(
+            density = curDensity.density,
+            fontScale = curDensity.fontScale * tokens.uiScale
+        )
+    }
+    CompositionLocalProvider(
+        LocalNeuTokens provides tokens,
+        androidx.compose.ui.platform.LocalDensity provides scaledDensity,
+        content = content
+    )
 }
