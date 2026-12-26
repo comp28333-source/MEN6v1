@@ -372,20 +372,20 @@ fun OsStatusBar(
                 Text(clockText, color = tokens.text, fontSize = fs.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
             }
             if (settings.statusBarShowDate) {
-                Text(dateText, color = tokens.textMuted, fontSize = (fs - 1).coerceAtLeast(9).sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
+                Text(dateText, color = tokens.textMuted, fontSize = (fs - 1).coerceAtLeast(9f).sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
             }
             if (settings.statusBarShowSpeed) {
                 Text(
                     text = "↓${DeviceStatsUtils.formatNetSpeed(rxSpeed)} ↑${DeviceStatsUtils.formatNetSpeed(txSpeed)}",
                     color = if (live.isOnline) tokens.accent else tokens.textMuted,
-                    fontSize = (fs - 2).coerceAtLeast(8).sp,
+                    fontSize = (fs - 2).coerceAtLeast(8f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
                 )
             }
             if (settings.statusBarShowRam && live.freeRamMb > 0) {
                 val ramLabel = if (live.freeRamMb >= 1024) String.format("%.1fG", live.freeRamMb / 1024.0) else "${live.freeRamMb}M"
-                Text("RAM:$ramLabel", color = tokens.textMuted, fontSize = (fs - 2).coerceAtLeast(8).sp)
+                Text("RAM:$ramLabel", color = tokens.textMuted, fontSize = (fs - 2).coerceAtLeast(8f).sp)
             }
         }
 
@@ -400,7 +400,7 @@ fun OsStatusBar(
                         .clickable(onClick = onTasksClick)
                         .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
-                    Text("⧉$openWindowCount", color = tokens.accent, fontSize = (fs - 1).coerceAtLeast(9).sp, fontWeight = FontWeight.Bold)
+                    Text("⧉$openWindowCount", color = tokens.accent, fontSize = (fs - 1).coerceAtLeast(9f).sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (settings.statusBarShowRinger) {
@@ -452,10 +452,10 @@ fun OsStatusBar(
                 Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(if (live.isOnline) tokens.success else tokens.danger))
             }
             if (settings.statusBarShowStorage) {
-                Text(storageSizeLabel, color = tokens.textMuted, fontSize = (fs - 2).coerceAtLeast(8).sp)
+                Text(storageSizeLabel, color = tokens.textMuted, fontSize = (fs - 2).coerceAtLeast(8f).sp)
             }
             if (settings.statusBarShowTemp && live.batteryTempC > 0f) {
-                Text("${live.batteryTempC.toInt()}°", color = tokens.textMuted, fontSize = (fs - 1).coerceAtLeast(9).sp)
+                Text("${live.batteryTempC.toInt()}°", color = tokens.textMuted, fontSize = (fs - 1).coerceAtLeast(9f).sp)
             }
             if (settings.statusBarShowBattery) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -480,7 +480,7 @@ fun OsStatusBar(
                 }
             }
             if (hasPassword) {
-                Text("🔒", fontSize = (fs - 1).coerceAtLeast(9).sp)
+                Text("🔒", fontSize = (fs - 1).coerceAtLeast(9f).sp)
             }
         }
     }
