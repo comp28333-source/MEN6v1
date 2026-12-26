@@ -78,6 +78,22 @@ data class MenuSettings(
     val appDrawerCols: Int = 4,
     val appDrawerIconSize: Int = 56,
     val autoAddNewApps: Boolean = true,
+    val appMenuStyle: String = "android", // "android" | "win7" | "win10" | "win11"
+    val appMenuOpacity: Int = 92,
+    val appMenuWidthDp: Int = 360,
+    val appMenuHeightDp: Int = 460,
+    val appMenuFontSize: Int = 12,
+    val appMenuIncludeBlocks: Boolean = true,
+    val appMenuShowSearch: Boolean = true,
+    val androidMenuBottomSearch: Boolean = false,
+    val win7ShowSidebar: Boolean = true,
+    val win7IconSize: Int = 30,
+    val win10TileCols: Int = 3,
+    val win10ShowRail: Boolean = true,
+    val win10AlphaHeaders: Boolean = true,
+    val win11Cols: Int = 5,
+    val win11ShowRecent: Boolean = true,
+    val win11RadiusDp: Int = 18,
 
     // Защита, жесты и ориентация
     val lockMode: String = "password",

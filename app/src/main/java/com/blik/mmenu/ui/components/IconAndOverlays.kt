@@ -201,7 +201,9 @@ fun MenuItemIconBox(
 
 @Composable
 private fun DefaultTileIcon(itemType: String, size: Dp, corner: Dp, tokens: NeuThemeTokens, bareIcon: Boolean = false) {
-    val bgBrush = Brush.linearGradient(
+    val isFlat = tokens.renderStyle == "flat"
+    val bgBrush = if (isFlat) Brush.linearGradient(listOf(tokens.surface, tokens.surface))
+    else Brush.linearGradient(
         colors = listOf(tokens.surfaceAlt.copy(alpha = 0.95f), tokens.surface),
         start = Offset.Zero,
         end = Offset(100f, 100f)

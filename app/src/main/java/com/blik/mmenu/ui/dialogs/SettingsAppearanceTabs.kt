@@ -44,6 +44,100 @@ import com.blik.mmenu.viewmodel.*
 import kotlin.math.roundToInt
 
 @Composable
+internal fun StartMenuSettingsTab(
+    vm: MenuViewModel,
+    settings: MenuSettings,
+    tokens: NeuThemeTokens
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        NeuSectionLabel("ВИД МЕНЮ ПРИЛОЖЕНИЙ (КНОПКА МЕНЮ / ПУСК)", tokens)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuChoiceChip("📱 Android", settings.appMenuStyle == "android", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(appMenuStyle = "android") }
+            }
+            NeuChoiceChip("🪟 Win 7", settings.appMenuStyle == "win7", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(appMenuStyle = "win7") }
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuChoiceChip("🪟 Win 10", settings.appMenuStyle == "win10", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(appMenuStyle = "win10") }
+            }
+            NeuChoiceChip("✨ Win 11", settings.appMenuStyle == "win11", tokens, Modifier.weight(1f)) {
+                vm.updateSettings(true) { it.copy(appMenuStyle = "win11") }
+            }
+        }
+
+        NeuSectionLabel("ОБЩИЕ НАСТРОЙКИ МЕНЮ", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NeuSliderRow("ПРОЗРАЧНОСТЬ МЕНЮ (0% = ПРОЗРАЧ.)", settings.appMenuOpacity.toFloat(), 0f..100f, "%", tokens) { v ->
+                vm.updateSettings { it.copy(appMenuOpacity = v.roundToInt()) }
+            }
+            NeuSliderRow("РАЗМЕР ШРИФТА В МЕНЮ", settings.appMenuFontSize.toFloat(), 9f..18f, "SP", tokens) { v ->
+                vm.updateSettings { it.copy(appMenuFontSize = v.roundToInt()) }
+            }
+            NeuCheckRow("Показывать блоки, Python и папки внутри меню", settings.appMenuIncludeBlocks, tokens) { v ->
+                vm.updateSettings(true) { it.copy(appMenuIncludeBlocks = v) }
+            }
+            NeuCheckRow("Показывать строку поиска", settings.appMenuShowSearch, tokens) { v ->
+                vm.updateSettings(true) { it.copy(appMenuShowSearch = v) }
+            }
+            NeuCheckRow("Свайп снизу вверх открывает меню", settings.appDrawerSwipeUp, tokens) { v ->
+                vm.updateSettings(true) { it.copy(appDrawerSwipeUp = v) }
+            }
+        }
+
+        when (settings.appMenuStyle) {
+            "android" -> {
+                NeuSectionLabel("НАСТРОЙКИ ANDROID-ШТОРКИ", tokens)
+                Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeuSliderRow("КОЛОНОК", settings.appDrawerCols.toFloat(), 3f..7f, "", tokens) { v -> vm.updateSettings { it.copy(appDrawerCols = v.roundToInt()) } }
+                    NeuSliderRow("РАЗМЕР ИКОНОК", settings.appDrawerIconSize.toFloat(), 40f..84f, "DP", tokens) { v -> vm.updateSettings { it.copy(appDrawerIconSize = v.roundToInt()) } }
+                    NeuCheckRow("Строка поиска снизу (удобнее для одной руки)", settings.androidMenuBottomSearch, tokens) { v ->
+                        vm.updateSettings(true) { it.copy(androidMenuBottomSearch = v) }
+                    }
+                }
+            }
+            "win7" -> {
+                NeuSectionLabel("НАСТРОЙКИ WINDOWS 7 ПУСК", tokens)
+                Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeuSliderRow("ШИРИНА ОКНА", settings.appMenuWidthDp.toFloat(), 270f..560f, "DP", tokens) { v -> vm.updateSettings { it.copy(appMenuWidthDp = v.roundToInt()) } }
+                    NeuSliderRow("ВЫСОТА ОКНА", settings.appMenuHeightDp.toFloat(), 300f..680f, "DP", tokens) { v -> vm.updateSettings { it.copy(appMenuHeightDp = v.roundToInt()) } }
+                    NeuSliderRow("РАЗМЕР ИКОНОК В СПИСКЕ", settings.win7IconSize.toFloat(), 22f..48f, "DP", tokens) { v -> vm.updateSettings { it.copy(win7IconSize = v.roundToInt()) } }
+                    NeuCheckRow("Правая панель быстрых переходов (Wi-Fi/Звук/Настр.)", settings.win7ShowSidebar, tokens) { v ->
+                        vm.updateSettings(true) { it.copy(win7ShowSidebar = v) }
+                    }
+                }
+            }
+            "win10" -> {
+                NeuSectionLabel("НАСТРОЙКИ WINDOWS 10 ПУСК", tokens)
+                Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeuSliderRow("ШИРИНА ОКНА", settings.appMenuWidthDp.toFloat(), 300f..680f, "DP", tokens) { v -> vm.updateSettings { it.copy(appMenuWidthDp = v.roundToInt()) } }
+                    NeuSliderRow("ВЫСОТА ОКНА", settings.appMenuHeightDp.toFloat(), 320f..680f, "DP", tokens) { v -> vm.updateSettings { it.copy(appMenuHeightDp = v.roundToInt()) } }
+                    NeuSliderRow("КОЛОНОК ЖИВЫХ ПЛИТОК", settings.win10TileCols.toFloat(), 2f..5f, "", tokens) { v -> vm.updateSettings { it.copy(win10TileCols = v.roundToInt()) } }
+                    NeuCheckRow("Боковая панель иконок (слева)", settings.win10ShowRail, tokens) { v -> vm.updateSettings(true) { it.copy(win10ShowRail = v) } }
+                    NeuCheckRow("Разделители по буквам (А, Б, A, B...)", settings.win10AlphaHeaders, tokens) { v -> vm.updateSettings(true) { it.copy(win10AlphaHeaders = v) } }
+                }
+            }
+            "win11" -> {
+                NeuSectionLabel("НАСТРОЙКИ WINDOWS 11 ПУСК", tokens)
+                Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    NeuSliderRow("ШИРИНА ПАНЕЛИ", settings.appMenuWidthDp.toFloat(), 290f..620f, "DP", tokens) { v -> vm.updateSettings { it.copy(appMenuWidthDp = v.roundToInt()) } }
+                    NeuSliderRow("ВЫСОТА ПАНЕЛИ", settings.appMenuHeightDp.toFloat(), 340f..680f, "DP", tokens) { v -> vm.updateSettings { it.copy(appMenuHeightDp = v.roundToInt()) } }
+                    NeuSliderRow("КОЛОНОК В СЕТКЕ", settings.win11Cols.toFloat(), 4f..7f, "", tokens) { v -> vm.updateSettings { it.copy(win11Cols = v.roundToInt()) } }
+                    NeuSliderRow("РАЗМЕР ИКОНОК", settings.appDrawerIconSize.toFloat(), 34f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(appDrawerIconSize = v.roundToInt()) } }
+                    NeuSliderRow("СКРУГЛЕНИЕ ОКНА", settings.win11RadiusDp.toFloat(), 8f..32f, "DP", tokens) { v -> vm.updateSettings { it.copy(win11RadiusDp = v.roundToInt()) } }
+                    NeuCheckRow("Показывать блок «Недавние»", settings.win11ShowRecent, tokens) { v -> vm.updateSettings(true) { it.copy(win11ShowRecent = v) } }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun ThemesAndStyleSettingsTab(
     vm: MenuViewModel,
     settings: MenuSettings,

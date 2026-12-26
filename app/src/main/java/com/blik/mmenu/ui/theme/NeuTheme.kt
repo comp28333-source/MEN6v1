@@ -439,7 +439,7 @@ fun Modifier.neuRaised(
             ),
             shape
         )
-        style == "flat" -> Modifier.border(0.75.dp, tokens.borderColor, shape)
+        style == "flat" -> Modifier
         else -> Modifier.border(1.dp, tokens.borderColor, shape)
     }
 
@@ -510,36 +510,45 @@ fun Modifier.neuRaised(
 fun Modifier.neuInset(
     tokens: NeuThemeTokens,
     cornerRadius: Dp = tokens.radiusDp * 0.85f
-): Modifier = this
-    .clip(RoundedCornerShape(cornerRadius))
-    .background(tokens.inputBg)
-    .drawBehind {
-        val radiusPx = cornerRadius.toPx()
-        drawIntoCanvas { canvas ->
-            val nc = canvas.nativeCanvas
-            val strokeW = max(2f, 3f * density)
-            val darkPaint = android.graphics.Paint().apply {
-                isAntiAlias = true
-                style = android.graphics.Paint.Style.STROKE
-                strokeWidth = strokeW
-                color = tokens.darkShadow.copy(alpha = (tokens.darkShadow.alpha * 0.7f).coerceIn(0f, 0.75f)).toArgb()
-                maskFilter = BlurMaskFilter(4f * density, BlurMaskFilter.Blur.NORMAL)
-            }
-            nc.drawRoundRect(1f, 1f, size.width + strokeW, size.height + strokeW, radiusPx, radiusPx, darkPaint)
-
-            if (tokens.neonColor != null) {
-                val np = android.graphics.Paint().apply {
+): Modifier {
+    val shape = RoundedCornerShape(cornerRadius)
+    if (tokens.renderStyle == "flat") {
+        return this
+            .clip(shape)
+            .background(tokens.inputBg)
+            .border(0.75.dp, tokens.borderColor, shape)
+    }
+    return this
+        .clip(shape)
+        .background(tokens.inputBg)
+        .drawBehind {
+            val radiusPx = cornerRadius.toPx()
+            drawIntoCanvas { canvas ->
+                val nc = canvas.nativeCanvas
+                val strokeW = max(2f, 3f * density)
+                val darkPaint = android.graphics.Paint().apply {
                     isAntiAlias = true
                     style = android.graphics.Paint.Style.STROKE
-                    strokeWidth = 2.5f * density
-                    color = tokens.neonColor.copy(alpha = tokens.neonGlowAlpha * 0.55f).toArgb()
-                    maskFilter = BlurMaskFilter(5f * density, BlurMaskFilter.Blur.NORMAL)
+                    strokeWidth = strokeW
+                    color = tokens.darkShadow.copy(alpha = (tokens.darkShadow.alpha * 0.7f).coerceIn(0f, 0.75f)).toArgb()
+                    maskFilter = BlurMaskFilter(4f * density, BlurMaskFilter.Blur.NORMAL)
                 }
-                nc.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, np)
+                nc.drawRoundRect(1f, 1f, size.width + strokeW, size.height + strokeW, radiusPx, radiusPx, darkPaint)
+
+                if (tokens.neonColor != null) {
+                    val np = android.graphics.Paint().apply {
+                        isAntiAlias = true
+                        style = android.graphics.Paint.Style.STROKE
+                        strokeWidth = 2.5f * density
+                        color = tokens.neonColor.copy(alpha = tokens.neonGlowAlpha * 0.55f).toArgb()
+                        maskFilter = BlurMaskFilter(5f * density, BlurMaskFilter.Blur.NORMAL)
+                    }
+                    nc.drawRoundRect(0f, 0f, size.width, size.height, radiusPx, radiusPx, np)
+                }
             }
         }
-    }
-    .border(1.dp, tokens.borderColor, RoundedCornerShape(cornerRadius))
+        .border(1.dp, tokens.borderColor, shape)
+}
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable

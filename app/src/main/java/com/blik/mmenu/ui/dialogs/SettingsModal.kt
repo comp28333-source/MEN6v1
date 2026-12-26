@@ -263,8 +263,8 @@ fun SettingsModal(
         }
     }
 
-    val row1 = listOf(0 to "⚙ Система", 1 to "🖥 Стол", 2 to "🎨 Темы", 3 to "🖼 Обои")
-    val row2 = listOf(4 to "📊 Статус", 5 to "📌 Док", 6 to "📁 Пункты")
+    val row1 = listOf(0 to "⚙ Система", 1 to "🖥 Стол", 2 to "🪟 Меню", 3 to "🎨 Темы")
+    val row2 = listOf(4 to "🖼 Обои", 5 to "📊 Статус", 6 to "📌 Док", 7 to "📁 Пункты")
 
     NeuModalDialog(title = "НАСТРОЙКИ v${BuildConfig.VERSION_NAME}", tokens = tokens, onDismiss = { vm.showSettingsModal.value = false }) {
         Column(
@@ -287,10 +287,11 @@ fun SettingsModal(
         when (activeTab) {
             0 -> SystemSettingsTab(vm, settings, tokens, allItems, storageSizeLabel, onOpenExportFull)
             1 -> DesktopGridSettingsTab(vm, settings, tokens, activeCat)
-            2 -> ThemesAndStyleSettingsTab(vm, settings, tokens)
-            3 -> WallpapersSettingsTab(vm, settings, tokens, onPickWallpaper, onPickVideoWallpaper, onPickHtml3dFile, pickedHtml3dCode, onClearPickedHtml3d)
-            4 -> StatusBarSettingsTab(vm, settings, tokens)
-            5 -> DockSettingsTab(vm, settings, tokens, onPickDrawerIconPhoto)
+            2 -> StartMenuSettingsTab(vm, settings, tokens)
+            3 -> ThemesAndStyleSettingsTab(vm, settings, tokens)
+            4 -> WallpapersSettingsTab(vm, settings, tokens, onPickWallpaper, onPickVideoWallpaper, onPickHtml3dFile, pickedHtml3dCode, onClearPickedHtml3d)
+            5 -> StatusBarSettingsTab(vm, settings, tokens)
+            6 -> DockSettingsTab(vm, settings, tokens, onPickDrawerIconPhoto)
             else -> ManageItemsTab(vm, tokens, allItems)
         }
     }

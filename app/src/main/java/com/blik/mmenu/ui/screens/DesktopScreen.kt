@@ -1193,7 +1193,7 @@ fun DesktopTileContent(
             color = tokens.text, fontSize = labelSize, fontWeight = FontWeight.SemiBold,
             fontFamily = tokens.fontFamily, letterSpacing = (tokens.letterSpacingSp * 0.4f).sp,
             maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
-            style = TextStyle(shadow = Shadow(color = Color.Black.copy(alpha = 0.65f), offset = Offset(0f, 1f), blurRadius = 3f)),
+            style = TextStyle(shadow = if (tokens.renderStyle == "flat" && !tokens.isDark) null else Shadow(color = Color.Black.copy(alpha = 0.65f), offset = Offset(0f, 1f), blurRadius = 3f)),
             modifier = Modifier.fillMaxWidth()
         )
     }
