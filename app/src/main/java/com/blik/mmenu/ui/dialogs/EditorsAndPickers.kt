@@ -135,7 +135,7 @@ fun CategoryEditorDialog(
     defaultParentId: String?,
     pickedIconDataUrl: String?,
     onClearPickedIcon: () -> Unit,
-    onRequestPickPhoto: () -> Unit
+    onRequestPickPhoto: () -> Unit,
     onRequestCropIcon: (String) -> Unit = {},
 ) {
     val existing = remember(editCatId, allItems) {
