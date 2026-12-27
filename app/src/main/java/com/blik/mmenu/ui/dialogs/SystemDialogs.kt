@@ -317,6 +317,21 @@ fun ActionSheetModal(
                 }
             }
 
+            if (item.parentId == null && settings.desktopPageCount > 1) {
+                val curP = item.page.coerceIn(0, settings.desktopPageCount - 1)
+                if (curP > 0) {
+                    SheetActionBtn("◀ Перенести на экран №${curP}", tokens) {
+                        onDismiss()
+                        vm.moveItemToDesktopPage(item.id, curP - 1)
+                    }
+                }
+                if (curP < settings.desktopPageCount - 1) {
+                    SheetActionBtn("▶ Перенести на экран №${curP + 2}", tokens) {
+                        onDismiss()
+                        vm.moveItemToDesktopPage(item.id, curP + 1)
+                    }
+                }
+            }
             SheetActionBtn("📁 Переместить в папку...", tokens) {
                 onDismiss()
                 vm.moveTargetItemId.value = item.id

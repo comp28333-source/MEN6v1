@@ -152,16 +152,11 @@ fun MenuViewModel.updateItemPosition(itemId: String, normX: Float, normY: Float,
                     (other.posY / stepY).roundToInt().coerceIn(0, rows - 1) == r
             }
             if (occupant != null) {
-                val oldCol = if (targetItem.posX >= 0f) (targetItem.posX / stepX).roundToInt().coerceIn(0, cols - 1) else -1
-                val oldRow = if (targetItem.posY >= 0f) (targetItem.posY / stepY).roundToInt().coerceIn(0, rows - 1) else -1
-                val allOcc = buildOccupiedCellSet(_items.value, cols, rows, page = targetPage, excludeId = occupant.id)
-                val (oc, or) = if (oldCol >= 0 && oldRow >= 0 && !widgetCells.contains(oldCol to oldRow)) {
-                    oldCol to oldRow
-                } else {
-                    findNearestFreeCell(c, r, cols, rows, allOcc)
-                }
+                val allOcc = buildOccupiedCellSet(_items.value, cols, rows, page = targetPage, excludeId = targetItem.id)
+                allOcc.add(c to r)
+                val (oc, or) = findNearestFreeCell(c, r, cols, rows, allOcc)
                 val movedTarget = targetItem.copy(posX = c * stepX, posY = r * stepY, page = targetPage)
-                val movedOccupant = occupant.copy(posX = oc * stepX, posY = or * stepY, page = targetItem.page)
+                val movedOccupant = occupant.copy(posX = oc * stepX, posY = or * stepY, page = targetPage)
                 _items.value = _items.value.map {
                     when (it.id) {
                         movedTarget.id -> movedTarget
@@ -563,6 +558,9 @@ fun MenuViewModel.deleteItemById(itemId: String) {
     }
     _items.value = _items.value.filterNot { toRemove.contains(it.id) }
     _navStack.value = _navStack.value.filterNot { toRemove.contains(it) }
+    if (toRemove.contains(activeWidgetEditId.value)) activeWidgetEditId.value = null
+    if (toRemove.contains(editingWidgetId.value)) editingWidgetId.value = null
+    if (toRemove.contains(actionSheetItemId.value)) actionSheetItemId.value = null
     if (toRemove.contains(manageParentId.value)) {
         manageParentId.value = item.parentId
     }
@@ -1363,4 +1361,32 @@ fun MenuViewModel.keepOnlySimpleThemes() {
 fun MenuViewModel.restoreAllBuiltinThemes() {
     updateSettings(true) { it.copy(hiddenBuiltinThemes = emptyList()) }
     showToast("Все стандартные темы восстановлены")
+}
+
+
+fun MenuViewModel.moveItemToDesktopPage(itemId: String, targetPage: Int) {
+    val pageCount = _settings.value.desktopPageCount.coerceIn(1, 20)
+    val safePage = targetPage.coerceIn(0, pageCount - 1)
+    val item = _items.value.find { it.id == itemId } ?: return
+    if (item.type == "widget") {
+        val cols = _settings.value.desktopCols.coerceIn(2, 12)
+        val rows = _settings.value.desktopRows.coerceIn(3, 16)
+        val c0 = (item.posX * cols).roundToInt().coerceIn(0, (cols - item.spanCols).coerceAtLeast(0))
+        val r0 = (item.posY * rows).roundToInt().coerceIn(0, (rows - item.spanRows).coerceAtLeast(0))
+        updateWidgetGeometryAndShiftIcons(item.id, c0, r0, item.spanCols, item.spanRows, safePage)
+    } else {
+        val cols = _settings.value.desktopCols.coerceIn(2, 12)
+        val rows = _settings.value.desktopRows.coerceIn(3, 16)
+        val stepX = 1f / cols
+        val stepY = 1f / rows
+        val occ = buildOccupiedCellSet(_items.value, cols, rows, page = safePage, excludeId = item.id)
+        val prefC = if (item.posX >= 0f) (item.posX / stepX).roundToInt().coerceIn(0, cols - 1) else 0
+        val prefR = if (item.posY >= 0f) (item.posY / stepY).roundToInt().coerceIn(0, rows - 1) else 0
+        val (fc, fr) = if (!occ.contains(prefC to prefR)) prefC to prefR else findNearestFreeCell(prefC, prefR, cols, rows, occ)
+        val upd = item.copy(parentId = null, dockSlot = -1, page = safePage, posX = fc * stepX, posY = fr * stepY)
+        _items.value = _items.value.map { if (it.id == item.id) upd else it }
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItem(upd) }
+    }
+    currentDesktopPage.value = safePage
+    showToast("Перенесено на экран №${safePage + 1}")
 }

@@ -50,6 +50,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val navStack: StateFlow<List<String>> = _navStack.asStateFlow()
 
     val currentDesktopPage = MutableStateFlow(0)
+    val homeJumpNonce = MutableStateFlow(0)
     val dockTargetSlot = MutableStateFlow<Int?>(null)
     val isWallpaperPaused = MutableStateFlow(false)
 
@@ -602,8 +603,11 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun goToHomeDesktopPage() {
+        activeWidgetEditId.value = null
+        actionSheetItemId.value = null
         val homeIdx = _settings.value.homePageIndex.coerceIn(0, (_settings.value.desktopPageCount - 1).coerceAtLeast(0))
         currentDesktopPage.value = homeIdx
+        homeJumpNonce.value += 1
         if (_navStack.value.isNotEmpty()) closeFolderPopup()
     }
 
