@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val db = DatabaseHelper(application)
@@ -213,6 +214,60 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 db.upsertItem(drawerItem)
                 baseList.add(drawerItem)
+            }
+            val guideDone = db.getMeta("builtin_guide_v1") == "1"
+            if (!guideDone && baseList.none { it.id == "builtin_guide" }) {
+                val guideHtml = runCatching {
+                    getApplication<Application>().assets.open("guide.html").bufferedReader(Charsets.UTF_8).use { it.readText() }
+                }.getOrDefault("")
+                if (guideHtml.isNotBlank()) {
+                    val cols = loadedSettings.desktopCols.coerceIn(2, 12)
+                    val rows = loadedSettings.desktopRows.coerceIn(3, 16)
+                    val stepX = 1f / cols
+                    val stepY = 1f / rows
+                    val targetPage = loadedSettings.homePageIndex.coerceIn(0, (loadedSettings.desktopPageCount - 1).coerceAtLeast(0))
+                    val used = mutableSetOf<Pair<Int, Int>>()
+                    baseList.filter { it.visible && it.parentId == null && it.page == targetPage && it.posX >= 0f && it.posY >= 0f }.forEach { it ->
+                        val c0 = (it.posX / stepX).roundToInt().coerceIn(0, cols - 1)
+                        val r0 = (it.posY / stepY).roundToInt().coerceIn(0, rows - 1)
+                        if (it.type == "widget") {
+                            for (dr in 0 until it.spanRows) for (dc in 0 until it.spanCols) {
+                                used.add((c0 + dc).coerceAtMost(cols - 1) to (r0 + dr).coerceAtMost(rows - 1))
+                            }
+                        } else used.add(c0 to r0)
+                    }
+                    var gx = 0f
+                    var gy = 0f
+                    run {
+                        for (r in 0 until rows) {
+                            for (c in 0 until cols) {
+                                if (!used.contains(c to r)) {
+                                    gx = c * stepX
+                                    gy = r * stepY
+                                    return@run
+                                }
+                            }
+                        }
+                    }
+                    val guideItem = MenuItem(
+                        id = "builtin_guide",
+                        type = "block",
+                        parentId = null,
+                        title = "ИНСТРУКЦИЯ",
+                        icon = "vec:book|${loadedSettings.accent}",
+                        code = guideHtml,
+                        adaptTheme = true,
+                        fullscreen = false,
+                        visible = true,
+                        page = targetPage,
+                        posX = gx,
+                        posY = gy,
+                        sortOrder = (baseList.maxOfOrNull { it.sortOrder } ?: 0) + 1
+                    )
+                    db.upsertItem(guideItem)
+                    db.setMeta("builtin_guide_v1", "1")
+                    baseList.add(guideItem.copy(code = ""))
+                }
             }
             val finalItems = baseList
             _items.value = finalItems

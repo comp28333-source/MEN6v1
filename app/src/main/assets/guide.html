@@ -1,0 +1,373 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Инструкция blLauncher</title>
+<style>
+  :root {
+    --bg: #121417;
+    --surface: #1b1e24;
+    --surface-alt: #242933;
+    --input-bg: #15181d;
+    --text: #eef2f7;
+    --text-muted: #9ca3af;
+    --accent: #3b82f6;
+    --accent-contrast: #ffffff;
+    --border-subtle: rgba(255,255,255,0.09);
+    --radius: 14px;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body {
+    margin: 0; padding: 0; min-height: 100%;
+    background: var(--bg); color: var(--text);
+    font-family: var(--font-family, system-ui, -apple-system, sans-serif);
+    font-size: 14px; line-height: 1.5;
+  }
+  .top-sticky {
+    position: sticky; top: 0; z-index: 20;
+    background: var(--bg);
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .hero {
+    display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; margin-bottom: 10px;
+  }
+  .hero-title {
+    margin: 0; font-size: 18px; font-weight: 800; letter-spacing: 0.4px;
+  }
+  .hero-badge {
+    font-size: 11px; font-weight: 700; padding: 4px 10px;
+    border-radius: 999px; background: var(--accent); color: var(--accent-contrast);
+  }
+  .search-row {
+    display: flex; gap: 8px; align-items: center;
+  }
+  .search-input {
+    flex: 1; width: 100%;
+    background: var(--input-bg); color: var(--text);
+    border: 1px solid var(--border-subtle);
+    border-radius: calc(var(--radius) * 0.8);
+    padding: 10px 12px; font-size: 14px; outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .toggle-all-btn {
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border-subtle);
+    border-radius: calc(var(--radius) * 0.8);
+    padding: 10px 12px; font-size: 12px; font-weight: 700; cursor: pointer;
+    white-space: nowrap;
+  }
+  .chips {
+    display: flex; gap: 6px; overflow-x: auto; padding: 10px 14px 4px;
+    scrollbar-width: none;
+  }
+  .chips::-webkit-scrollbar { display: none; }
+  .chip {
+    flex: 0 0 auto; padding: 6px 12px; border-radius: 999px;
+    background: var(--surface); color: var(--text);
+    border: 1px solid var(--border-subtle);
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .chip.active {
+    background: var(--accent); color: var(--accent-contrast); border-color: var(--accent);
+  }
+  .content { padding: 10px 14px 28px; display: flex; flex-direction: column; gap: 10px; }
+  .sec {
+    background: var(--surface);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  .sec.hidden { display: none; }
+  .sec-head {
+    width: 100%; background: transparent; border: none; color: var(--text);
+    padding: 14px; display: flex; align-items: center; justify-content: space-between;
+    gap: 10px; text-align: left; cursor: pointer; font-size: 15px; font-weight: 700;
+  }
+  .sec-head-left { display: flex; align-items: center; gap: 10px; }
+  .sec-icon {
+    width: 30px; height: 30px; border-radius: 9px;
+    background: var(--surface-alt); color: var(--accent);
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px; flex-shrink: 0;
+  }
+  .sec-arrow { color: var(--text-muted); font-size: 14px; transition: transform 0.2s; }
+  .sec.open .sec-arrow { transform: rotate(90deg); color: var(--accent); }
+  .sec-body {
+    display: none; padding: 0 14px 14px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .sec.open .sec-body { display: block; }
+  .item-list { margin: 10px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+  .item-list li {
+    background: var(--surface-alt);
+    border-radius: calc(var(--radius) * 0.7);
+    padding: 9px 11px; font-size: 13px;
+  }
+  .b { color: var(--accent); font-weight: 700; }
+  .tag {
+    display: inline-block; padding: 1px 7px; border-radius: 6px;
+    background: var(--input-bg); border: 1px solid var(--border-subtle);
+    font-family: ui-monospace, monospace; font-size: 12px; color: var(--accent);
+  }
+  .copy-btn {
+    margin-top: 8px; padding: 8px 12px; border-radius: 9px;
+    background: var(--accent); color: var(--accent-contrast);
+    border: none; font-size: 12px; font-weight: 700; cursor: pointer;
+  }
+  .tab-grid {
+    display: grid; grid-template-columns: 1fr; gap: 8px; margin-top: 10px;
+  }
+  .tab-card {
+    background: var(--surface-alt); padding: 10px 12px;
+    border-radius: calc(var(--radius) * 0.75); font-size: 13px;
+  }
+  .tab-card-title { font-weight: 800; color: var(--accent); margin-bottom: 4px; font-size: 13px; }
+  mark { background: var(--accent); color: var(--accent-contrast); padding: 0 3px; border-radius: 3px; }
+  .empty-msg {
+    text-align: center; padding: 28px 12px; color: var(--text-muted); display: none;
+  }
+</style>
+</head>
+<body>
+
+<div class="top-sticky">
+  <div class="hero">
+    <h1 class="hero-title">📘 Гид по blLauncher</h1>
+    <span class="hero-badge">Справочник</span>
+  </div>
+  <div class="search-row">
+    <input id="q" class="search-input" type="search" data-no-autosave placeholder="🔍 Поиск по инструкции (док, жесты, python, виджет)...">
+    <button class="toggle-all-btn" onclick="toggleAll()">Все ▾</button>
+  </div>
+</div>
+
+<div class="chips" id="chipsBar">
+  <button class="chip active" onclick="jumpTo('sec-desktop', this)">Стол</button>
+  <button class="chip" onclick="jumpTo('sec-gestures', this)">Жесты</button>
+  <button class="chip" onclick="jumpTo('sec-folders', this)">Папки</button>
+  <button class="chip" onclick="jumpTo('sec-widgets', this)">Виджеты</button>
+  <button class="chip" onclick="jumpTo('sec-dock', this)">Нижний Док</button>
+  <button class="chip" onclick="jumpTo('sec-crop', this)">Фото-иконки</button>
+  <button class="chip" onclick="jumpTo('sec-html', this)">HTML и API</button>
+  <button class="chip" onclick="jumpTo('sec-python', this)">Python</button>
+  <button class="chip" onclick="jumpTo('sec-vault', this)">Защита</button>
+  <button class="chip" onclick="jumpTo('sec-tabs', this)">8 вкладок</button>
+</div>
+
+<div class="content" id="sectionsRoot">
+
+  <div class="sec open" id="sec-desktop">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">🖥</span><span>Рабочий стол и экраны</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">Много экранов (до 20):</span> перелистывайте свайпом влево/вправо. Нажмите на точки-индикаторы внизу над Доком, чтобы добавить экран, удалить лишний или назначить любой экран <span class="b">Основным (🏠)</span>.</li>
+        <li><span class="b">Кнопка Домой:</span> всегда возвращает на выбранный вами Основной экран и закрывает открытую папку.</li>
+        <li><span class="b">Добавление на стол:</span> удерживайте палец на пустом месте рабочего стола — откроется меню создания папки, HTML-блока, Python-скрипта, Android-приложения, виджета или перехода в Настройки.</li>
+        <li><span class="b">Приём «Поделиться»:</span> отправьте текст, ссылку или файл темы <span class="tag">.bltheme</span> из другого приложения в blLauncher.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-gestures">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">👆</span><span>Жесты и перетаскивание</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">Короткий тап:</span> запуск приложения, папки, HTML-блока или Python-скрипта.</li>
+        <li><span class="b">Зажать и потянуть иконку:</span>
+          <br>• На свободную клетку — переместить.
+          <br>• На другую иконку — аккуратно поменять их местами без наложений.
+          <br>• На папку — поместить внутрь папки.
+          <br>• К левому/правому краю (~0.5 сек) — перенести на соседний экран.
+          <br>• Вниз на Нижний Док — поставить в ячейку Дока.</li>
+        <li><span class="b">Зажать и отпустить на месте:</span> открывает меню элемента (редактировать, дублировать, переместить, в Док, в Сейф, экспорт, удалить).</li>
+        <li><span class="b">Свайп вверх от самого низа экрана:</span> открывает Меню Приложений (Android / Win 7 / Win 10 / Win 11).</li>
+        <li><span class="b">Свайп вниз по рабочему столу:</span> раскрывает шторку уведомлений Android.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-folders">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">📁</span><span>Папки и вложенность</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">Анимация из иконки:</span> папка открывается компактным окном ровно из нажатой иконки и подстраивает размер под количество значков.</li>
+        <li><span class="b">Перетаскивание внутри папки:</span> потяните иконку на другую, чтобы поменять порядок, или вытяните за пределы окна папки обратно на стол.</li>
+        <li><span class="b">Свои настройки папки:</span> кнопка <span class="tag">⋮</span> внизу папки позволяет задать этой папке свой вид (сетка/список), свою тему и свой акцент.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-widgets">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">🖼</span><span>Android-виджеты</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">Авто-сдвиг иконок:</span> при добавлении, сдвиге или растягивании виджета все иконки вокруг автоматически отступают на свободные клетки.</li>
+        <li><span class="b">Перемещение и растягивание:</span> зажмите любой виджет (~0.5 сек) — появится рамка с 4 белыми кружками по краям. Тяните центр рамки для переноса или кружки по краям для изменения ширины и высоты.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-dock">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">📌</span><span>Нижний Док и разделители</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">Своя сетка (3–17 столбцов × 1–2 строки):</span> Док остаётся неподвижным при листании рабочих столов.</li>
+        <li><span class="b">Кнопка Приложений:</span> является обычной иконкой в сетке Дока — перетаскивается в любую ячейку или на рабочий стол, а квадрат вокруг неё отключается отдельным переключателем.</li>
+        <li><span class="b">Разделительные полосы:</span> ставятся строго <span class="b">между</span> иконками (не занимая ячейки) в «Настройки → Док» или через долгое нажатие на иконку в Доке. Настраиваются вид (сплошная, пунктир, точки, градиент, неон), высота, толщина, прозрачность и цвет.</li>
+        <li><span class="b">9 тем Дока:</span> Пилюля, Полоса, 100% Прозрачный, Стекло, Aero, macOS Док, Неон-рамка, Win 11, Минимал.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-crop">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">✂</span><span>Редактор фото-иконок (.png)</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">При выборе фото или по кнопке ✂:</span> открывается чёрный редактор кадрирования.</li>
+        <li><span class="b">Увеличение / уменьшение и центр:</span> двигайте фото пальцем, масштабируйте двумя пальцами или кнопками <span class="tag">− Меньше</span> / <span class="tag">+ Больше</span> (уменьшение &lt;100% добавляет чистый прозрачный отступ вокруг краёв).</li>
+        <li><span class="b">4 точки рамки и поворот:</span> тяните белые точки по краям квадрата, поворачивайте <span class="tag">↻ 90°</span>. Прозрачность PNG сохраняется полностью.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-html">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">🧩</span><span>HTML-блоки, Split View и JS API</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">Многозадачность:</span> до 5 живых окон одновременно в фоне, переключение через <span class="tag">⧉</span> и режим <span class="b">Split View</span> (2 блока рядом).</li>
+        <li><span class="b">Автосохранение:</span> все поля <span class="tag">input</span>, <span class="tag">textarea</span>, <span class="tag">select</span> сохраняются автоматически.</li>
+        <li><span class="b">Фоновый режим:</span> в редакторе блока есть галочка «Не усыплять в фоне» для чатов и таймеров.</li>
+        <li><span class="b">Доступное API в JS:</span>
+          <br><span class="tag">BlockState.get/set/remove</span>
+          <br><span class="tag">BlockState.setBadge/setStatus</span>
+          <br><span class="tag">BlockState.notify / scheduleNotify</span>
+          <br><span class="tag">BlockState.setTorch / toggleTorch</span>
+          <br><span class="tag">BlockState.speak / stopSpeak</span>
+          <br><span class="tag">BlockState.saveFile / copyText / vibrate</span>
+          <br><span class="tag">SharedState.get/set</span> (обмен между блоками)</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-python">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">🐍</span><span>Python-блоки (.py)</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">1. Встроенный Python 3.11 (Chaquopy):</span> работает офлайн с <span class="tag">requests</span>, <span class="tag">print()</span> и интерактивным <span class="tag">input()</span> прямо в консоли лаунчера.</li>
+        <li><span class="b">2. Termux (вывод в окне):</span> быстрый запуск через ваш Termux и все установленные там библиотеки (команда сервера копируется кнопкой ниже или в консоли).</li>
+        <li><span class="b">3. Termux (терминал):</span> открывает скрипт в окне Termux.</li>
+        <li><span class="b">4. Pydroid 3:</span> передаёт <span class="tag">.py</span> в Pydroid 3 (для tkinter/Kivy/Pygame).</li>
+      </ul>
+      <button class="copy-btn" onclick="copyTermuxCmd()">📋 Скопировать команду сервера Termux</button>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-vault">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">🔒</span><span>Защита, Сейф и Бэкапы</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <ul class="item-list">
+        <li><span class="b">Вход по паролю, PIN или отпечатку:</span> задаётся в «Настройки → Система → Пароль / PIN / Биометрия», плюс автоблокировка и запрет скриншотов.</li>
+        <li><span class="b">Личный Сейф:</span> любую папку, блок или приложение можно закрыть под замок.</li>
+        <li><span class="b">Бэкап:</span> «Экспорт JSON» сохраняет абсолютно всё (настройки, блоки, данные, виджеты). Импорт совместим с архивами mMenu6, отдельными <span class="tag">.html</span> и темами <span class="tag">.bltheme</span>.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="sec" id="sec-tabs">
+    <button class="sec-head" onclick="toggleSec(this)">
+      <span class="sec-head-left"><span class="sec-icon">⚙</span><span>Все 8 вкладок Настроек</span></span>
+      <span class="sec-arrow">›</span>
+    </button>
+    <div class="sec-body">
+      <div class="tab-grid">
+        <div class="tab-card"><div class="tab-card-title">⚙ Система</div>Пароль/PIN/Биометрия, Home Screen, ярлыки, свайп вниз, ориентация экрана, кнопки в правом углу, Экспорт/Импорт, Сброс.</div>
+        <div class="tab-card"><div class="tab-card-title">🖥 Стол</div>Экраны, стиль (Свободно/Сетка/Список), сетка Столбцы×Строки, размер/отступы иконок, папки, свайп вверх и автодобавление новых приложений.</div>
+        <div class="tab-card"><div class="tab-card-title">🪟 Меню</div>Переключение видов меню: Android, Win 7, Win 10, Win 11 + прозрачность, шрифт, блоки внутри меню и тонкая настройка размеров для каждого стиля.</div>
+        <div class="tab-card"><div class="tab-card-title">🎨 Темы</div>Шрифты для всего (масштаб меню, подписи иконок, списки, статус-бар), импорт/экспорт и удаление лишних тем, 3 чистые простые темы и стилевые темы.</div>
+        <div class="tab-card"><div class="tab-card-title">🖼 Обои</div>Стандартные фоны, фото-обои, видеообои (MP4 без звука по кругу), прозрачность панелей и затемнение обоев.</div>
+        <div class="tab-card"><div class="tab-card-title">📊 Статус</div>100% прозрачность, высота, отступ, шрифт, часы/секунды, дата, мигающая молния зарядки, режим звука, Wi-Fi, Bluetooth, сеть, скорость ↓/↑, RAM, °C, окна.</div>
+        <div class="tab-card"><div class="tab-card-title">📌 Док</div>100% прозрачность, убрать квадраты отдельно для иконок и кнопки Приложений, 9 тем Дока, сетка 3–17×1–2, разделительные полосы, цвета и форма ячеек.</div>
+        <div class="tab-card"><div class="tab-card-title">📁 Пункты</div>Быстрый фильтр, перемещение ▲/▼, скрытие, редактирование и удаление любых папок, блоков, приложений и виджетов.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="empty-msg" id="emptyMsg">Ничего не найдено по запросу.</div>
+
+</div>
+
+<script>
+  function toggleSec(btn) {
+    btn.parentElement.classList.toggle('open');
+  }
+  function jumpTo(id, chipBtn) {
+    document.querySelectorAll('.chip').forEach(c => c.classList.remove('active'));
+    if (chipBtn) chipBtn.classList.add('active');
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.classList.remove('hidden');
+    el.classList.add('open');
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  let allOpened = false;
+  function toggleAll() {
+    allOpened = !allOpened;
+    document.querySelectorAll('.sec').forEach(s => {
+      if (allOpened) s.classList.add('open'); else s.classList.remove('open');
+    });
+    document.querySelector('.toggle-all-btn').textContent = allOpened ? 'Свернуть ▴' : 'Все ▾';
+  }
+  document.getElementById('q').addEventListener('input', function() {
+    const val = this.value.trim().toLowerCase();
+    const secs = document.querySelectorAll('.sec');
+    let shown = 0;
+    secs.forEach(s => {
+      const txt = s.innerText.toLowerCase();
+      if (!val || txt.includes(val)) {
+        s.classList.remove('hidden');
+        if (val) s.classList.add('open');
+        shown++;
+      } else {
+        s.classList.add('hidden');
+      }
+    });
+    document.getElementById('emptyMsg').style.display = shown === 0 ? 'block' : 'none';
+  });
+  function copyTermuxCmd() {
+    const cmd = 'python3 -c "import http.server,socketserver,json,io,contextlib,traceback;exec(\'class H(http.server.BaseHTTPRequestHandler):\\n def do_POST(s):\\n  d=json.loads(s.rfile.read(int(s.headers[\\"Content-Length\\"])));buf=io.StringIO()\\n  try:\\n   with contextlib.redirect_stdout(buf),contextlib.redirect_stderr(buf):exec(compile(d[\\"code\\"],\\"<termux>\\",\\"exec\\"),{\\"__name__\\":\\"__main__\\"})\\n  except BaseException:buf.write(traceback.format_exc())\\n  s.send_response(200);s.end_headers();s.wfile.write(json.dumps({\\"out\\":buf.getvalue()}).encode())\\n def log_message(s,*a):pass\\nsocketserver.ThreadingTCPServer((\\"127.0.0.1\\",8765),H).serve_forever()\')"';
+    if (window.BlockState && BlockState.copyText) BlockState.copyText(cmd);
+    else if (navigator.clipboard) navigator.clipboard.writeText(cmd);
+  }
+</script>
+</body>
+</html>
