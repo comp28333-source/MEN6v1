@@ -106,16 +106,6 @@ fun DesktopScreen(
     )
 
     // Синхронизируем номер страницы только когда скролл завершён (чтобы не прерывать анимацию перехода на Home!)
-    LaunchedEffect(pagerState.isScrollInProgress) {
-        if (pagerState.isScrollInProgress) {
-            if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null
-            if (draggingItemId != null) {
-                draggingItemId = null
-                dragGhostItem = null
-                dragEdgeHintDir = 0
-            }
-        }
-    }
     LaunchedEffect(pagerState.settledPage, pagerState.isScrollInProgress) {
         if (!pagerState.isScrollInProgress && vm.currentDesktopPage.value != pagerState.settledPage) {
             vm.currentDesktopPage.value = pagerState.settledPage
@@ -137,6 +127,17 @@ fun DesktopScreen(
     var pagerRootBounds by remember { mutableStateOf<Rect?>(null) }
 
     val activeWidgetEditId by vm.activeWidgetEditId.collectAsState()
+
+    LaunchedEffect(pagerState.isScrollInProgress) {
+        if (pagerState.isScrollInProgress) {
+            if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null
+            if (draggingItemId != null) {
+                draggingItemId = null
+                dragGhostItem = null
+                dragEdgeHintDir = 0
+            }
+        }
+    }
 
     // Авто-очистка если редактируемый или перетаскиваемый элемент был удалён
     LaunchedEffect(rootItems) {
