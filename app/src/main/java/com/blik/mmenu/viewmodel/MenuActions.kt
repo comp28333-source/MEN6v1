@@ -1127,7 +1127,7 @@ fun MenuViewModel.removeDesktopPage(pageIdx: Int) {
 fun MenuViewModel.moveItemToDockSlot(itemId: String, targetSlot: Int) {
     val item = _items.value.find { it.id == itemId } ?: return
     if (item.type == "widget") return
-    val maxSlots = (_settings.value.dockCols.coerceIn(3, 8) * _settings.value.dockRows.coerceIn(1, 2)).coerceAtLeast(1)
+    val maxSlots = (_settings.value.dockCols.coerceIn(3, 17) * _settings.value.dockRows.coerceIn(1, 2)).coerceAtLeast(1)
     val safeSlot = targetSlot.coerceIn(0, maxSlots - 1)
     val occupant = _items.value.firstOrNull {
         it.id != itemId && it.parentId == MenuViewModel.DOCK_PARENT_ID && it.dockSlot == safeSlot
@@ -1169,7 +1169,7 @@ fun MenuViewModel.moveDockItemToDesktop(itemId: String, normX: Float, normY: Flo
 }
 
 fun MenuViewModel.findFreeDockSlot(): Int {
-    val maxSlots = (_settings.value.dockCols.coerceIn(3, 8) * _settings.value.dockRows.coerceIn(1, 2)).coerceAtLeast(1)
+    val maxSlots = (_settings.value.dockCols.coerceIn(3, 17) * _settings.value.dockRows.coerceIn(1, 2)).coerceAtLeast(1)
     val used = _items.value.filter { it.visible && it.parentId == MenuViewModel.DOCK_PARENT_ID }.map { it.dockSlot }.toSet()
     return (0 until maxSlots).firstOrNull { !used.contains(it) } ?: 0
 }

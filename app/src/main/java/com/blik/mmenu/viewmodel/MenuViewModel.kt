@@ -197,7 +197,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             } else loadedItems.toMutableList()
 
             if (loadedSettings.appDrawerDockBtn && baseList.none { it.type == "drawer" }) {
-                val lastDockSlot = (loadedSettings.dockCols.coerceIn(3, 8) - 1)
+                val lastDockSlot = (loadedSettings.dockCols.coerceIn(3, 17) - 1)
                 val usedSlots = baseList.filter { it.parentId == DOCK_PARENT_ID }.map { it.dockSlot }.toSet()
                 val freeSlot = if (!usedSlots.contains(lastDockSlot)) lastDockSlot
                 else (0 until (loadedSettings.dockCols * loadedSettings.dockRows)).firstOrNull { !usedSlots.contains(it) } ?: 0

@@ -517,13 +517,13 @@ fun OsDockBar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val cols = settings.dockCols.coerceIn(3, 8)
+    val cols = settings.dockCols.coerceIn(3, 17)
     val rows = settings.dockRows.coerceIn(1, 2)
     val totalSlots = cols * rows
 
     val dockAlpha = if (settings.dockStyle == "transparent") 0f else (settings.dockOpacity.coerceIn(0, 100) / 100f)
     val dockCorner = settings.dockCornerRadiusDp.coerceIn(0, 36).dp
-    val btnSize = settings.dockIconSize.coerceIn(28, 64).dp
+    val btnSize = settings.dockIconSize.coerceIn(16, 64).dp
     val iconInnerSize = (settings.dockIconSize * 0.74f).dp
     val baseBg = if (settings.dockCustomColors) parseHexColor(settings.dockBgHex, tokens.surface) else tokens.surface
     val surfColor = baseBg.copy(alpha = dockAlpha)

@@ -552,9 +552,9 @@ internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: 
                 val pVal = v.roundToInt()
                 vm.updateSettings { it.copy(dockOpacity = pVal, dockStyle = if (pVal == 0) "transparent" else if (it.dockStyle == "transparent") "pill" else it.dockStyle) }
             }
-            NeuSliderRow("СТОЛБЦОВ В СЕТКЕ ДОКА", settings.dockCols.toFloat(), 3f..8f, "", tokens) { v -> vm.updateSettings { it.copy(dockCols = v.roundToInt()) } }
+            NeuSliderRow("СТОЛБЦОВ В СЕТКЕ ДОКА", settings.dockCols.toFloat(), 3f..17f, "", tokens) { v -> vm.updateSettings { it.copy(dockCols = v.roundToInt()) } }
             NeuSliderRow("СТРОК В СЕТКЕ ДОКА", settings.dockRows.toFloat(), 1f..2f, "", tokens) { v -> vm.updateSettings { it.copy(dockRows = v.roundToInt()) } }
-            NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 28f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ИКОНОК В ДОКЕ", settings.dockIconSize.toFloat(), 16f..64f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSize = v.roundToInt()) } }
             NeuSliderRow("ИНТЕРВАЛ МЕЖДУ ИКОНКАМИ", settings.dockIconSpacing.toFloat(), 0f..20f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockIconSpacing = v.roundToInt()) } }
             NeuSliderRow("СКРУГЛЕНИЕ ДОКА", settings.dockCornerRadiusDp.toFloat(), 0f..36f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockCornerRadiusDp = v.roundToInt()) } }
             NeuSliderRow("ОТСТУП СЛЕВА/СПРАВА (ШИРИНА)", settings.dockMarginX.toFloat(), 0f..48f, "DP", tokens) { v -> vm.updateSettings { it.copy(dockMarginX = v.roundToInt()) } }
