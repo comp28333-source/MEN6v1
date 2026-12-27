@@ -106,6 +106,16 @@ fun DesktopScreen(
     )
 
     // Синхронизируем номер страницы только когда скролл завершён (чтобы не прерывать анимацию перехода на Home!)
+    LaunchedEffect(pagerState.isScrollInProgress) {
+        if (pagerState.isScrollInProgress) {
+            if (activeWidgetEditId != null) vm.activeWidgetEditId.value = null
+            if (draggingItemId != null) {
+                draggingItemId = null
+                dragGhostItem = null
+                dragEdgeHintDir = 0
+            }
+        }
+    }
     LaunchedEffect(pagerState.settledPage, pagerState.isScrollInProgress) {
         if (!pagerState.isScrollInProgress && vm.currentDesktopPage.value != pagerState.settledPage) {
             vm.currentDesktopPage.value = pagerState.settledPage
@@ -374,7 +384,21 @@ fun DesktopScreen(
                     }
                 }
 
-                // Индикатор перелистывания страницы у левого/правого края во время перетаскивания
+                if (activeWidgetEditId != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp)
+                            .zIndex(40f)
+                            .neuRaised(tokens, cornerRadius = 999.dp, depthScale = 0.8f, surfaceColor = tokens.accent)
+                            .clickable { vm.activeWidgetEditId.value = null }
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
+                        Text("✓ Готово (выйти из правки виджета)", color = tokens.accentContrast, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                                // Индикатор перелистывания страницы у левого/правого края во время перетаскивания
                 if (dragEdgeHintDir != 0) {
                     Box(
                         modifier = Modifier
@@ -750,7 +774,7 @@ private fun FreeLauncherCanvas(
             (cellHDp - 22.dp).coerceAtLeast(26.dp)
         )
 
-        if ((draggingItemId != null || activeWidgetEditId != null) && settings.snapToGrid) {
+        if (pageIdx == activePagerPage && (draggingItemId != null || activeWidgetEditId != null) && settings.snapToGrid) {
             val gridLineColor = tokens.accent.copy(alpha = 0.24f)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 for (c in 0..cols) {
@@ -902,10 +926,8 @@ private fun FreeLauncherCanvas(
                                     .pointerInput(item.id, cols, rows, cellWPx, cellHPx) {
                                         detectDragGestures(
                                             onDragStart = { startPt ->
-                                                isDraggingThis = true
                                                 wLastDir = 0
                                                 wRootPos = tileLayoutCoords?.localToRoot(startPt) ?: Offset.Zero
-                                                onDraggingState(item.id, item, wRootPos, 0)
                                             },
                                             onDrag = { ch, amt ->
                                                 ch.consume()
@@ -919,44 +941,29 @@ private fun FreeLauncherCanvas(
                                                     localScreenX < edgeMarginPx && curActivePage > 0 -> -1
                                                     else -> 0
                                                 }
-                                                onDraggingState(item.id, item, rootPt, dir)
                                                 if (dir != wLastDir) {
                                                     wEdgeJob?.cancel()
                                                     wLastDir = dir
                                                     if (dir != 0) {
                                                         wEdgeJob = scope.launch {
-                                                            delay(450L)
-                                                            onRequestPageStep(dir)
+                                                            delay(480L)
                                                             wLastDir = 0
+                                                            dragDelta = Offset.Zero
+                                                            onWidgetMovePage(item.id, dir)
                                                         }
                                                     }
                                                 }
                                             },
                                             onDragEnd = {
                                                 wEdgeJob?.cancel()
-                                                val targetPage = curActivePage
-                                                val pBounds = curPagerBounds
-                                                val nc: Int
-                                                val nr: Int
-                                                if (targetPage != pageIdx && pBounds != null) {
-                                                    val lx = (wRootPos.x - pBounds.left - boxWPx / 2f).coerceIn(0f, curCanvasW - boxWPx)
-                                                    val ly = (wRootPos.y - pBounds.top - boxHPx / 2f).coerceIn(0f, curCanvasH - boxHPx)
-                                                    nc = (lx / curCellWPx).roundToInt()
-                                                    nr = (ly / curCellHPx).roundToInt()
-                                                } else {
-                                                    nc = ((curBaseOffset.x + dragDelta.x) / curCellWPx).roundToInt()
-                                                    nr = ((curBaseOffset.y + dragDelta.y) / curCellHPx).roundToInt()
-                                                }
+                                                val nc = ((curBaseOffset.x + dragDelta.x) / curCellWPx).roundToInt()
+                                                val nr = ((curBaseOffset.y + dragDelta.y) / curCellHPx).roundToInt()
                                                 dragDelta = Offset.Zero
-                                                isDraggingThis = false
-                                                onDraggingState(null, null, Offset.Zero, 0)
-                                                onWidgetGeometryChange(item.id, nc, nr, wSpanC, wSpanR, targetPage)
+                                                onWidgetGeometryChange(item.id, nc, nr, wSpanC, wSpanR, pageIdx)
                                             },
                                             onDragCancel = {
                                                 wEdgeJob?.cancel()
                                                 dragDelta = Offset.Zero
-                                                isDraggingThis = false
-                                                onDraggingState(null, null, Offset.Zero, 0)
                                             }
                                         )
                                     }

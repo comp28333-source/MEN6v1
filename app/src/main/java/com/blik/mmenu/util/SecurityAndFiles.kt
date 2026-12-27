@@ -350,6 +350,27 @@ object AppLauncherUtils {
 }
 
 object WidgetUtils {
+    private val previewCache = LruCache<String, ImageBitmap>(120)
+
+    fun getCachedPreview(key: String): ImageBitmap? = previewCache.get(key)
+
+    fun loadWidgetPreviewBitmap(context: Context, providerPackage: String, providerClass: String): ImageBitmap? {
+        val key = "$providerPackage/$providerClass"
+        previewCache.get(key)?.let { return it }
+        return runCatching {
+            val awm = AppWidgetManager.getInstance(context)
+            val info = awm.installedProviders.firstOrNull {
+                it.provider.packageName == providerPackage && it.provider.className == providerClass
+            } ?: return null
+            val drawable = info.loadPreviewImage(context, 0) ?: info.loadIcon(context, 0) ?: return null
+            val w = drawable.intrinsicWidth.coerceIn(96, 480)
+            val h = drawable.intrinsicHeight.coerceIn(96, 360)
+            val bmp = drawable.toBitmap(w, h, Bitmap.Config.ARGB_8888).asImageBitmap()
+            previewCache.put(key, bmp)
+            bmp
+        }.getOrNull()
+    }
+
     fun loadInstalledWidgets(context: Context): List<WidgetProviderItem> {
         val pm = context.packageManager
         val awm = AppWidgetManager.getInstance(context)
@@ -515,10 +536,13 @@ class LauncherAppWidgetHostView(context: Context) : android.appwidget.AppWidgetH
                 downX = ev.x
                 downY = ev.y
                 uiHandler.removeCallbacks(longPressTask)
-                uiHandler.postDelayed(longPressTask, 460L)
+                uiHandler.postDelayed(longPressTask, 580L)
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                uiHandler.removeCallbacks(longPressTask)
             }
             android.view.MotionEvent.ACTION_MOVE -> {
-                if (kotlin.math.hypot((ev.x - downX).toDouble(), (ev.y - downY).toDouble()) > touchSlop) {
+                if (kotlin.math.hypot((ev.x - downX).toDouble(), (ev.y - downY).toDouble()) > touchSlop * 0.55f) {
                     uiHandler.removeCallbacks(longPressTask)
                 }
             }
@@ -527,5 +551,15 @@ class LauncherAppWidgetHostView(context: Context) : android.appwidget.AppWidgetH
             }
         }
         return triggered
+    }
+
+    override fun onDetachedFromWindow() {
+        uiHandler.removeCallbacks(longPressTask)
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        if (!hasWindowFocus) uiHandler.removeCallbacks(longPressTask)
+        super.onWindowFocusChanged(hasWindowFocus)
     }
 }

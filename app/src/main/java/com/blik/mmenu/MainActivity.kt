@@ -337,8 +337,10 @@ class MainActivity : FragmentActivity() {
         var cropTargetUri by remember { mutableStateOf<Uri?>(null) }
         var cropTargetPath by remember { mutableStateOf<String?>(null) }
 
-        LaunchedEffect(settings.flagSecure) {
-            SystemBarsUtils.setFlagSecure(this@MainActivity, settings.flagSecure)
+        val activeItemLocked = activeWindowId?.let { id -> allItems.find { it.id == id }?.locked == true } == true
+        LaunchedEffect(settings.flagSecure, isLockedScreen, vaultItem, activeItemLocked) {
+            val shouldBlockScreenshots = settings.flagSecure && (isLockedScreen || vaultItem != null || activeItemLocked)
+            SystemBarsUtils.setFlagSecure(this@MainActivity, shouldBlockScreenshots)
         }
         LaunchedEffect(settings.screenOrientation) {
             SystemBarsUtils.applyScreenOrientation(this@MainActivity, settings.screenOrientation)

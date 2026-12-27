@@ -49,10 +49,16 @@ fun NeuModalDialog(
     wide: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val curDensity = androidx.compose.ui.platform.LocalDensity.current
+    val sysFontScale = LocalContext.current.resources.configuration.fontScale
+    val dlgDensity = remember(curDensity.density, sysFontScale, tokens.uiScale) {
+        androidx.compose.ui.unit.Density(curDensity.density, sysFontScale * tokens.uiScale)
+    }
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
+        CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides dlgDensity) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -108,6 +114,7 @@ fun NeuModalDialog(
                 content()
             }
         }
+        }
     }
 }
 
@@ -118,9 +125,9 @@ fun NeuSectionLabel(text: String, tokens: NeuThemeTokens, trailing: String? = nu
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text, color = tokens.textMuted, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, fontFamily = tokens.fontFamily)
+        Text(text, color = tokens.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, fontFamily = tokens.fontFamily)
         if (trailing != null) {
-            Text(trailing, color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
+            Text(trailing, color = tokens.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
         }
     }
 }
@@ -176,7 +183,7 @@ fun NeuCheckRow(
         ) {
             if (checked) Icon(Icons.Rounded.Check, null, tint = tokens.accentContrast, modifier = Modifier.size(15.dp))
         }
-        Text(label, color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
+        Text(label, color = tokens.text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
     }
 }
 
@@ -192,7 +199,7 @@ fun NeuInputField(
 ) {
     Box(modifier = modifier.fillMaxWidth().neuInset(tokens).padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (value.isEmpty()) {
-            Text(placeholder, color = tokens.textMuted.copy(alpha = 0.7f), fontSize = 13.sp, fontFamily = tokens.fontFamily)
+            Text(placeholder, color = tokens.textMuted.copy(alpha = 0.7f), fontSize = 14.sp, fontFamily = tokens.fontFamily)
         }
         BasicTextField(
             value = value,
@@ -227,7 +234,7 @@ fun NeuChoiceChip(
         Text(
             text = label,
             color = if (selected) tokens.accent else tokens.text,
-            fontSize = 12.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = tokens.fontFamily,
             maxLines = 1,
@@ -310,7 +317,7 @@ private fun SettingsTabPill(label: String, active: Boolean, tokens: NeuThemeToke
             .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (active) tokens.accentContrast else tokens.text, fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = if (active) tokens.accentContrast else tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -330,7 +337,17 @@ internal fun SystemSettingsTab(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        NeuSectionLabel("ЗАЩИТА И ЛАУНЧЕР", tokens)
+        NeuSectionLabel("ШРИФТ ЛАУНЧЕРА (МЕНЮ, НАСТРОЙКИ, ИКОНКИ)", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            NeuSliderRow("РАЗМЕР ШРИФТА СИСТЕМЫ И МЕНЮ", settings.uiFontScale.toFloat(), 80f..180f, "%", tokens) { v ->
+                vm.updateSettings { it.copy(uiFontScale = v.roundToInt()) }
+            }
+            NeuSliderRow("ПОДПИСИ ИКОНОК НА СТОЛЕ", settings.desktopFontSize.toFloat(), 9f..24f, "SP", tokens) { v ->
+                vm.updateSettings { it.copy(desktopFontSize = v.roundToInt()) }
+            }
+        }
+
+                NeuSectionLabel("ЗАЩИТА И ЛАУНЧЕР", tokens)
         val hasLauncherPwd by vm.passwordHash.collectAsState()
         val hasVaultPwd by vm.vaultPasswordHash.collectAsState()
         NeuActionPill(
@@ -391,7 +408,7 @@ internal fun SystemSettingsTab(
         val wgtsCount = allItems.count { it.type == "widget" }
         val blocksCount = allItems.count { it.type == "block" }
         Row(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("SQLite: $storageSizeLabel", color = tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text("SQLite: $storageSizeLabel", color = tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
             Text("$catsCount пап. • $blocksCount бл. • $appsCount пр. • $wgtsCount видж.", color = tokens.textMuted, fontSize = 10.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
@@ -427,7 +444,7 @@ internal fun DesktopGridSettingsTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Папка: ${activeCat.title}", color = tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Папка: ${activeCat.title}", color = tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 NeuActionPill("✎ Настроить вид", tokens) {
                     vm.editingCategoryId.value = activeCat.id
                     vm.categoryEditorParentId.value = activeCat.parentId

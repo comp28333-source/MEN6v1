@@ -166,10 +166,10 @@ internal fun ThemesAndStyleSettingsTab(
                     NeuChoiceChip(lbl, settings.fontFamily == k, tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(fontFamily = k) } }
                 }
             }
-            NeuSliderRow("РАЗМЕР ВСЕХ МЕНЮ, НАСТРОЕК И ДИАЛОГОВ", settings.uiFontScale.toFloat(), 75f..150f, "%", tokens) { v ->
+            NeuSliderRow("РАЗМЕР ВСЕХ МЕНЮ, НАСТРОЕК И ДИАЛОГОВ", settings.uiFontScale.toFloat(), 80f..180f, "%", tokens) { v ->
                 vm.updateSettings { it.copy(uiFontScale = v.roundToInt()) }
             }
-            NeuSliderRow("ПОДПИСИ ИКОНОК (СТОЛ / ПАПКИ / ДОК / ПРИЛ.)", settings.desktopFontSize.toFloat(), 8f..22f, "SP", tokens) { v ->
+            NeuSliderRow("ПОДПИСИ ИКОНОК (СТОЛ / ПАПКИ / ДОК / ПРИЛ.)", settings.desktopFontSize.toFloat(), 9f..24f, "SP", tokens) { v ->
                 vm.updateSettings { it.copy(desktopFontSize = v.roundToInt()) }
             }
             NeuSliderRow("РАЗМЕР ТЕКСТА СПИСКОВ И HTML-БЛОКОВ", settings.fontSize.toFloat(), 10f..28f, "SP", tokens) { v ->
@@ -576,7 +576,7 @@ internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: 
             val dCols = settings.dockCols.coerceIn(3, 17)
             val dRows = settings.dockRows.coerceIn(1, 2)
             val curDivs = settings.dockDividers.toSet()
-            Text("Нажмите на промежуток «|» между ячейками:", color = tokens.textMuted, fontSize = 11.sp)
+            Text("Нажмите на промежуток «|» между ячейками:", color = tokens.textMuted, fontSize = 12.sp)
             for (r in 0 until dRows) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -745,7 +745,7 @@ internal fun ManageItemsTab(vm: MenuViewModel, tokens: NeuThemeTokens, allItems:
                         ) {
                             MenuItemIconBox(item.icon, item.type, item.packageName, 24.dp, tokens)
                             Text((if (item.locked) "🔒 " else "") + item.title.ifBlank { "БЕЗ НАЗВАНИЯ" }, color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                            if (isCat) Text("${allItems.count { it.parentId == item.id }}", color = tokens.accent, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            if (isCat) Text("${allItems.count { it.parentId == item.id }}", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                         Box(
                             modifier = Modifier.size(26.dp).clip(RoundedCornerShape(6.dp)).background(if (item.visible) tokens.accent else tokens.inputBg).border(1.dp, tokens.borderColor, RoundedCornerShape(6.dp)).clickable { vm.toggleVisibleItem(item.id) },
@@ -777,5 +777,5 @@ private fun MiniSquareBtn(label: String, tokens: NeuThemeTokens, color: Color = 
     Box(
         modifier = Modifier.size(28.dp).neuRaised(tokens, cornerRadius = 8.dp, depthScale = 0.55f).clickable(enabled = enabled, onClick = onClick),
         contentAlignment = Alignment.Center
-    ) { Text(label, color = if (enabled) color else tokens.textMuted.copy(alpha = 0.35f), fontSize = 11.sp, fontWeight = FontWeight.Bold) }
+    ) { Text(label, color = if (enabled) color else tokens.textMuted.copy(alpha = 0.35f), fontSize = 12.sp, fontWeight = FontWeight.Bold) }
 }

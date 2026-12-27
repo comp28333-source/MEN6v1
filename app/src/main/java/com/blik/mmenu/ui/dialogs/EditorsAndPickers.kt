@@ -810,42 +810,150 @@ fun WidgetPickerDialog(
     onSelectWidget: (com.blik.mmenu.model.WidgetProviderItem) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val context = LocalContext.current
     var query by remember { mutableStateOf("") }
-    val filtered = remember(widgets, query) {
+    var expandedPkg by remember { mutableStateOf<String?>(null) }
+
+    val grouped = remember(widgets, query) {
         val q = query.trim().lowercase()
-        if (q.isEmpty()) widgets
+        val filtered = if (q.isEmpty()) widgets
         else widgets.filter { it.label.lowercase().contains(q) || it.appLabel.lowercase().contains(q) }
+        filtered.groupBy { it.providerPackage }.entries.map { (pkg, list) ->
+            Triple(pkg, list.first().appLabel, list)
+        }
     }
 
-    NeuModalDialog("ANDROID-ВИДЖЕТЫ", tokens, onDismiss = onDismiss) {
-        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            NeuInputField(query, { query = it }, "🔍 Поиск виджета (погода, часы, заметки)...", tokens)
+    NeuModalDialog("ВИДЖЕТЫ", tokens, onDismiss = onDismiss, wide = true) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            NeuInputField(query, { query = it }, "🔍 Виджеты...", tokens)
 
             if (isLoading) {
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    Text("Поиск виджетов...", color = tokens.textMuted, fontSize = 13.sp)
+                Box(modifier = Modifier.fillMaxWidth().height(220.dp), contentAlignment = Alignment.Center) {
+                    Text("Поиск виджетов...", color = tokens.textMuted, fontSize = 14.sp)
                 }
-            } else if (filtered.isEmpty()) {
+            } else if (grouped.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().height(160.dp), contentAlignment = Alignment.Center) {
-                    Text("Виджеты не найдены", color = tokens.textMuted, fontSize = 13.sp)
+                    Text("Виджеты не найдены", color = tokens.textMuted, fontSize = 14.sp)
                 }
             } else {
-                LazyColumn(modifier = Modifier.fillMaxWidth().heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(filtered, key = { "${it.providerPackage}/${it.providerClass}" }) { w ->
-                        Row(
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().heightIn(max = 540.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(grouped, key = { it.first }) { (pkg, appLabel, wList) ->
+                        val isExpanded = expandedPkg == pkg || query.isNotBlank()
+                        val cachedAppIcon = remember(pkg) { AppLauncherUtils.getCachedAppIcon(pkg) }
+                        val appIconBmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = cachedAppIcon, pkg) {
+                            if (value == null) {
+                                value = withContext(Dispatchers.IO) { AppLauncherUtils.getAppIconBitmap(context, pkg) }
+                            }
+                        }
+
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.85f, depthScale = 0.65f)
-                                .clickable { onSelectWidget(w) }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .neuRaised(tokens, cornerRadius = tokens.radiusDp * 1.15f, depthScale = 0.65f)
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(w.label, color = tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                Text(w.appLabel, color = tokens.textMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            // Шапка группы приложения (иконка + название + кол-во виджетов + стрелка ⌄/⌃)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { expandedPkg = if (expandedPkg == pkg) null else pkg },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                if (appIconBmp != null) {
+                                    Image(
+                                        bitmap = appIconBmp!!,
+                                        contentDescription = appLabel,
+                                        modifier = Modifier.size(42.dp).clip(RoundedCornerShape(10.dp))
+                                    )
+                                } else {
+                                    Box(
+                                        modifier = Modifier.size(42.dp).neuInset(tokens),
+                                        contentAlignment = Alignment.Center
+                                    ) { Text("⊞", color = tokens.accent, fontSize = 18.sp) }
+                                }
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = appLabel,
+                                        color = tokens.text,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val cnt = wList.size
+                                    val word = when {
+                                        cnt % 10 == 1 && cnt % 100 != 11 -> "виджет"
+                                        cnt % 10 in 2..4 && cnt % 100 !in 12..14 -> "виджета"
+                                        else -> "виджетов"
+                                    }
+                                    Text("$cnt $word", color = tokens.textMuted, fontSize = 12.sp)
+                                }
+
+                                Text(
+                                    text = if (isExpanded) "⌃" else "⌄",
+                                    color = tokens.textMuted,
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
-                            Text("${w.minCols}×${w.minRows}", color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+
+                            // Развёрнутый список виджетов этого приложения с превью и размерами
+                            if (isExpanded) {
+                                wList.forEach { w ->
+                                    val pKey = "${w.providerPackage}/${w.providerClass}"
+                                    val cachedPrev = remember(pKey) { com.blik.mmenu.util.WidgetUtils.getCachedPreview(pKey) }
+                                    val prevBmp by produceState<androidx.compose.ui.graphics.ImageBitmap?>(initialValue = cachedPrev, pKey) {
+                                        if (value == null) {
+                                            value = withContext(Dispatchers.IO) {
+                                                com.blik.mmenu.util.WidgetUtils.loadWidgetPreviewBitmap(context, w.providerPackage, w.providerClass)
+                                            }
+                                        }
+                                    }
+
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(tokens.radiusDp))
+                                            .background(tokens.inputBg.copy(alpha = 0.55f))
+                                            .clickable { onSelectWidget(w) }
+                                            .padding(12.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        if (prevBmp != null) {
+                                            Image(
+                                                bitmap = prevBmp!!,
+                                                contentDescription = w.label,
+                                                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .heightIn(min = 72.dp, max = 160.dp)
+                                                    .clip(RoundedCornerShape(10.dp))
+                                            )
+                                        }
+                                        Text(
+                                            text = w.label,
+                                            color = tokens.text,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = "${w.minCols} × ${w.minRows}",
+                                            color = tokens.textMuted,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }

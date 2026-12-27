@@ -444,6 +444,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun removePassword() {
         _passwordHash.value = ""
+        updateSettings(true) { it.copy(flagSecure = false) }
         _unlockedVaultIds.value = emptySet()
         _isLockedScreen.value = false
         viewModelScope.launch(Dispatchers.IO) { db.savePasswordHash("") }

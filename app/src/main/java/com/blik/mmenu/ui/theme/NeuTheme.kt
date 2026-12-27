@@ -330,7 +330,7 @@ fun resolveThemeTokens(eff: EffectiveSettings, customPack: CustomThemePack? = nu
         cssFontFamily = cssFont,
         fontSizeSp = base.fontSize.toFloat(),
         desktopFontSp = base.desktopFontSize.coerceIn(8, 22).toFloat(),
-        uiScale = base.uiFontScale.coerceIn(75, 150) / 100f,
+        uiScale = base.uiFontScale.coerceIn(80, 180) / 100f,
         letterSpacingSp = base.letterSpacing,
         uppercase = base.uppercase,
         textShadow = tShadow,
@@ -672,10 +672,11 @@ fun DesktopWallpaperLayer(
 @Composable
 fun ProvideNeuTheme(tokens: NeuThemeTokens, content: @Composable () -> Unit) {
     val curDensity = androidx.compose.ui.platform.LocalDensity.current
-    val scaledDensity = remember(curDensity, tokens.uiScale) {
+    val sysFontScale = androidx.compose.ui.platform.LocalContext.current.resources.configuration.fontScale
+    val scaledDensity = remember(curDensity.density, sysFontScale, tokens.uiScale) {
         androidx.compose.ui.unit.Density(
             density = curDensity.density,
-            fontScale = curDensity.fontScale * tokens.uiScale
+            fontScale = sysFontScale * tokens.uiScale
         )
     }
     CompositionLocalProvider(
