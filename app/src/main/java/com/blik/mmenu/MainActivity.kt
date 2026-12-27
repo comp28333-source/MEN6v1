@@ -268,6 +268,7 @@ class MainActivity : FragmentActivity() {
         val folderOrigin by vm.folderOrigin.collectAsState()
         val isFolderClosing by vm.isFolderClosing.collectAsState()
         val passwordHash by vm.passwordHash.collectAsState()
+        val vaultPasswordHash by vm.vaultPasswordHash.collectAsState()
         val isLockedScreen by vm.isLockedScreen.collectAsState()
         val vaultItem by vm.vaultPromptItem.collectAsState()
         val openWindows by vm.openWindows.collectAsState()
@@ -311,6 +312,7 @@ class MainActivity : FragmentActivity() {
         val showSearch by vm.showSearchModal.collectAsState()
         val showTasks by vm.showTaskSwitcher.collectAsState()
         val showPwdModal by vm.showPasswordModal.collectAsState()
+        val showVaultSetup by vm.showVaultSetupModal.collectAsState()
         val showErrConsole by vm.showErrorConsole.collectAsState()
         val actionSheetId by vm.actionSheetItemId.collectAsState()
         val moveTargetId by vm.moveTargetItemId.collectAsState()
@@ -551,6 +553,7 @@ class MainActivity : FragmentActivity() {
                 exportData != null -> vm.exportModalData.value = null
                 showImport -> if (!isImporting) vm.showImportModal.value = false
                 vaultItem != null -> vm.dismissVaultPrompt()
+                showVaultSetup -> vm.showVaultSetupModal.value = false
                 showPwdModal -> vm.showPasswordModal.value = false
                 showSettings -> vm.showSettingsModal.value = false
                 showAppDrawer -> vm.showAppDrawer.value = false
@@ -794,9 +797,15 @@ class MainActivity : FragmentActivity() {
                     }
                 }
 
+                if (showVaultSetup) {
+                    VaultSetupModal(vm = vm, settings = settings, hasVaultPassword = vaultPasswordHash.isNotBlank(), tokens = tokens) {
+                        vm.showVaultSetupModal.value = false
+                    }
+                }
+
                 vaultItem?.let { lockedTarget ->
                     VaultPromptModal(
-                        vm = vm, item = lockedTarget, settings = settings, tokens = tokens,
+                        vm = vm, item = lockedTarget, settings = settings, vaultPasswordHash = vaultPasswordHash, tokens = tokens,
                         onRequestBiometric = {
                             SecurityUtils.showBiometricPrompt(
                                 activity = this@MainActivity, title = "Личный Сейф",

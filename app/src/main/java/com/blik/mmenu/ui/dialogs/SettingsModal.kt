@@ -331,8 +331,22 @@ internal fun SystemSettingsTab(
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         NeuSectionLabel("ЗАЩИТА И ЛАУНЧЕР", tokens)
-        NeuActionPill("🔒 Пароль / PIN / Биометрия", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
+        val hasLauncherPwd by vm.passwordHash.collectAsState()
+        val hasVaultPwd by vm.vaultPasswordHash.collectAsState()
+        NeuActionPill(
+            text = if (hasLauncherPwd.isNotBlank()) "🔒 Защита лаунчера (вкл.) ✓" else "🔒 Защита лаунчера (вход в систему)",
+            tokens = tokens,
+            isPrimary = true,
+            modifier = Modifier.fillMaxWidth()
+        ) {
             vm.showPasswordModal.value = true
+        }
+        NeuActionPill(
+            text = if (hasVaultPwd.isNotBlank()) "🛡 Защита Личного Сейфа (вкл.) ✓" else "🛡 Защита только для Сейфа (отдельно)",
+            tokens = tokens,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            vm.showVaultSetupModal.value = true
         }
         NeuActionPill(
             text = if (isHome) "🏠 Home Screen: blLauncher ✓" else "🏠 Назначить Home Screen",

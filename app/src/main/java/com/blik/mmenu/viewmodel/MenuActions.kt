@@ -294,8 +294,9 @@ fun MenuViewModel.saveCategory(
     locked: Boolean,
     catSettings: CategorySettings
 ) {
-    if (locked && _passwordHash.value.isBlank()) {
-        showToast("Для замка задайте пароль/PIN (кнопка ключа)")
+    if (locked && _vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) {
+        showToast("Задайте отдельный пароль Сейфа")
+        showVaultSetupModal.value = true
     }
     val cleanTitle = title.trim().ifBlank { "НОВАЯ КАТЕГОРИЯ" }
     val all = _items.value.toMutableList()
@@ -366,8 +367,9 @@ fun MenuViewModel.saveBlock(
     val targetId: String
     val savedItem: MenuItem
 
-    if (locked && _passwordHash.value.isBlank()) {
-        showToast("Для замка задайте пароль/PIN (кнопка ключа)")
+    if (locked && _vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) {
+        showToast("Задайте отдельный пароль Сейфа")
+        showVaultSetupModal.value = true
     }
 
     if (editId != null) {
@@ -593,8 +595,9 @@ private fun MenuViewModel.updatePinState(itemId: String, pinned: Boolean) {
 fun MenuViewModel.toggleLockItem(itemId: String) {
     val item = _items.value.find { it.id == itemId } ?: return
     val next = !item.locked
-    if (next && _passwordHash.value.isBlank()) {
-        showToast("Сначала задайте пароль/PIN (кнопка ключа)")
+    if (next && _vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) {
+        showToast("Задайте отдельный пароль Сейфа")
+        showVaultSetupModal.value = true
     }
     val updated = item.copy(locked = next)
     _items.value = _items.value.map { if (it.id == itemId) updated else it }
@@ -692,7 +695,8 @@ suspend fun MenuViewModel.buildFullBackupJson(): String = withContext(Dispatcher
         items = db.loadAllItems(),
         blockData = db.loadAllBlockData(),
         sharedData = _sharedData.value,
-        passwordHash = _passwordHash.value
+        passwordHash = _passwordHash.value,
+        vaultPasswordHash = _vaultPasswordHash.value
     )
     db.json.encodeToString(payload)
 }
@@ -772,6 +776,7 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
                 sharedMap[k] = v.toString().trim('"')
             }
             val pwd = rootObj["passwordHash"]?.toString()?.trim('"') ?: ""
+            val vPwd = rootObj["vaultPasswordHash"]?.toString()?.trim('"') ?: ""
 
             val cols = (settingsEl?.desktopCols ?: _settings.value.desktopCols).coerceIn(2, 12)
             val rows = (settingsEl?.desktopRows ?: _settings.value.desktopRows).coerceIn(3, 16)
@@ -790,7 +795,8 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
                 items = normalized,
                 blockData = emptyMap(),
                 sharedData = sharedMap,
-                passwordHash = pwd
+                passwordHash = pwd,
+                vaultPasswordHash = vPwd
             )
             db.replaceAllState(backup)
             blockDataRawMap.forEach { (bId, dataJson) ->
@@ -803,6 +809,7 @@ fun MenuViewModel.importRawContent(rawInput: String, targetParentId: String?) {
                 _items.value = normalized.map { it.copy(code = "") }
                 _sharedData.value = sharedMap
                 _passwordHash.value = pwd
+                _vaultPasswordHash.value = vPwd
                 _navStack.value = emptyList()
                 _unlockedVaultIds.value = emptySet()
                 isImporting.value = false
@@ -829,8 +836,9 @@ fun MenuViewModel.saveAndroidAppItem(
     keepAliveInBg: Boolean = false
 ) {
     val existing = _items.value.find { it.id == itemId && (it.type == "app" || it.type == "drawer" || it.type == "settings") } ?: return
-    if (locked && _passwordHash.value.isBlank()) {
-        showToast("Для замка задайте пароль/PIN в Настройках")
+    if (locked && _vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) {
+        showToast("Задайте отдельный пароль Сейфа")
+        showVaultSetupModal.value = true
     }
     val updated = existing.copy(
         title = title.trim().ifBlank { existing.title },
@@ -950,8 +958,9 @@ fun MenuViewModel.savePythonBlock(
     val targetId: String
     val savedItem: MenuItem
 
-    if (locked && _passwordHash.value.isBlank()) {
-        showToast("Для замка задайте пароль/PIN в Настройках")
+    if (locked && _vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) {
+        showToast("Задайте отдельный пароль Сейфа")
+        showVaultSetupModal.value = true
     }
 
     if (editId != null) {

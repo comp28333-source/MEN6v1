@@ -132,6 +132,10 @@ class DatabaseHelper(private val context: Context) :
 
     fun savePasswordHash(hash: String) = setMeta("password_hash", hash)
 
+    fun loadVaultPasswordHash(): String = getMeta("vault_password_hash") ?: ""
+
+    fun saveVaultPasswordHash(hash: String) = setMeta("vault_password_hash", hash)
+
 
     fun loadImportedThemes(): List<CustomThemePack> {
         val raw = getMeta("imported_themes_json") ?: return emptyList()
@@ -478,6 +482,13 @@ class DatabaseHelper(private val context: Context) :
                 val cv = ContentValues().apply {
                     put("k", "password_hash")
                     put("v", payload.passwordHash)
+                }
+                db.insertWithOnConflict("meta", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
+            }
+            run {
+                val cv = ContentValues().apply {
+                    put("k", "vault_password_hash")
+                    put("v", payload.vaultPasswordHash)
                 }
                 db.insertWithOnConflict("meta", null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }

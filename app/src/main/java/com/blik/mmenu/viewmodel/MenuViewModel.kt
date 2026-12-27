@@ -56,6 +56,9 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     internal val _passwordHash = MutableStateFlow("")
     val passwordHash: StateFlow<String> = _passwordHash.asStateFlow()
 
+    internal val _vaultPasswordHash = MutableStateFlow("")
+    val vaultPasswordHash: StateFlow<String> = _vaultPasswordHash.asStateFlow()
+
     internal val _sharedData = MutableStateFlow<Map<String, String>>(emptyMap())
     internal val _importedThemes = MutableStateFlow<List<CustomThemePack>>(emptyList())
     val importedThemes: StateFlow<List<CustomThemePack>> = _importedThemes.asStateFlow()
@@ -135,6 +138,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val showSearchModal = MutableStateFlow(false)
     val showTaskSwitcher = MutableStateFlow(false)
     val showPasswordModal = MutableStateFlow(false)
+    val showVaultSetupModal = MutableStateFlow(false)
     val showErrorConsole = MutableStateFlow(false)
     val actionSheetItemId = MutableStateFlow<String?>(null)
     val moveTargetItemId = MutableStateFlow<String?>(null)
@@ -154,6 +158,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     private var toastJob: Job? = null
     private var autoLockJob: Job? = null
+    private var vaultAutoLockJob: Job? = null
     private var settingsSaveJob: Job? = null
 
     val effectiveSettings: StateFlow<EffectiveSettings> =
@@ -177,6 +182,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             val loadedSettings = db.loadSettings()
             val loadedItems = normalizeItems(db.loadItemsMetadata())
             val loadedPwd = db.loadPasswordHash()
+            val loadedVaultPwd = db.loadVaultPasswordHash()
             val loadedShared = db.loadSharedData()
             _importedThemes.value = db.loadImportedThemes()
 
@@ -272,6 +278,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
             val finalItems = baseList
             _items.value = finalItems
             _passwordHash.value = loadedPwd
+            _vaultPasswordHash.value = loadedVaultPwd
             _sharedData.value = loadedShared
             if (loadedPwd.isNotBlank()) {
                 _isLockedScreen.value = true
@@ -400,7 +407,8 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     // --- Security & Vault ---
 
     fun isItemLocked(item: MenuItem): Boolean {
-        return item.locked && _passwordHash.value.isNotBlank() && !_unlockedVaultIds.value.contains(item.id)
+        val effectiveHash = _vaultPasswordHash.value.ifBlank { _passwordHash.value }
+        return item.locked && effectiveHash.isNotBlank() && !_unlockedVaultIds.value.contains(item.id)
     }
 
     fun unlockAppWithCode(code: String): Boolean {
@@ -453,13 +461,51 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         _vaultPromptItem.value = item
     }
 
+    fun setVaultPassword(newCode: String, mode: String, autoLock: String, biometric: Boolean) {
+        val hash = if (newCode.isNotBlank()) SecurityUtils.hashPassword(newCode) else _vaultPasswordHash.value
+        _vaultPasswordHash.value = hash
+        updateSettings(persistNow = true) {
+            it.copy(vaultLockMode = mode, vaultAutoLockMode = autoLock, vaultBiometricEnabled = biometric)
+        }
+        viewModelScope.launch(Dispatchers.IO) { db.saveVaultPasswordHash(hash) }
+        resetVaultAutoLockTimer()
+    }
+
+    fun removeVaultPassword() {
+        _vaultPasswordHash.value = ""
+        _unlockedVaultIds.value = emptySet()
+        vaultAutoLockJob?.cancel()
+        viewModelScope.launch(Dispatchers.IO) { db.saveVaultPasswordHash("") }
+        showToast("Отдельная защита Сейфа удалена")
+    }
+
+    fun lockVaultNow() {
+        _unlockedVaultIds.value = emptySet()
+        vaultAutoLockJob?.cancel()
+        showToast("Сейф заблокирован")
+    }
+
+    fun resetVaultAutoLockTimer() {
+        vaultAutoLockJob?.cancel()
+        if (_vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) return
+        val mins = _settings.value.vaultAutoLockMode.toIntOrNull() ?: 0
+        if (mins > 0) {
+            vaultAutoLockJob = viewModelScope.launch {
+                delay(mins * 60_000L)
+                _unlockedVaultIds.value = emptySet()
+            }
+        }
+    }
+
     fun tryVaultUnlock(code: String): Boolean {
-        val target = _vaultPromptItem.value ?: return false
-        if (SecurityUtils.verifyPassword(code, _passwordHash.value)) {
+        _vaultPromptItem.value ?: return false
+        val effectiveHash = _vaultPasswordHash.value.ifBlank { _passwordHash.value }
+        if (SecurityUtils.verifyPassword(code, effectiveHash)) {
             _vaultPromptItem.value = null
             val cb = pendingVaultCallback
             pendingVaultCallback = null
             cb?.invoke()
+            resetVaultAutoLockTimer()
             return true
         }
         return false
@@ -470,6 +516,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         val cb = pendingVaultCallback
         pendingVaultCallback = null
         cb?.invoke()
+        resetVaultAutoLockTimer()
     }
 
     fun dismissVaultPrompt() {
@@ -491,6 +538,9 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onAppBackgrounded() {
         flushAllOpenBlocks()
+        if (_settings.value.vaultAutoLockMode == "bg") {
+            _unlockedVaultIds.value = emptySet()
+        }
         if (_passwordHash.value.isNotBlank() && _settings.value.autoLockMode == "bg") {
             lockAppNow()
         }

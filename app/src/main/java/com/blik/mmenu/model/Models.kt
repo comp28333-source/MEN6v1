@@ -113,6 +113,9 @@ data class MenuSettings(
     val lockMode: String = "password",
     val autoLockMode: String = "0",
     val biometricEnabled: Boolean = false,
+    val vaultLockMode: String = "pin",
+    val vaultBiometricEnabled: Boolean = false,
+    val vaultAutoLockMode: String = "bg",
     val flagSecure: Boolean = false,
     val systemLauncherEnabled: Boolean = false,
     val screenOrientation: String = "auto",
@@ -211,7 +214,8 @@ data class BackupPayload(
     val items: List<MenuItem> = emptyList(),
     val blockData: Map<String, BlockDataPayload> = emptyMap(),
     val sharedData: Map<String, String> = emptyMap(),
-    val passwordHash: String = ""
+    val passwordHash: String = "",
+    val vaultPasswordHash: String = ""
 )
 
 @Serializable

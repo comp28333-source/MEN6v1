@@ -647,7 +647,7 @@ fun PasswordSetupModal(
     var flagSecure by remember { mutableStateOf(settings.flagSecure) }
     var errorMsg by remember { mutableStateOf("") }
 
-    NeuModalDialog("ЗАЩИТА, PIN И БИОМЕТРИЯ", tokens, onDismiss = onDismiss) {
+    NeuModalDialog("ЗАЩИТА ЛАУНЧЕРА (ВХОД)", tokens, onDismiss = onDismiss) {
         Column(
             modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -695,6 +695,11 @@ fun PasswordSetupModal(
                 NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f), onClick = onDismiss)
             }
 
+            NeuActionPill("🛡 Настроить отдельную защиту Сейфа", tokens, modifier = Modifier.fillMaxWidth()) {
+                onDismiss()
+                vm.showVaultSetupModal.value = true
+            }
+
             if (hasPassword) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     NeuActionPill("🔒 Заблокировать", tokens, modifier = Modifier.weight(1f)) {
@@ -713,19 +718,127 @@ fun PasswordSetupModal(
 }
 
 @Composable
+fun VaultSetupModal(
+    vm: MenuViewModel,
+    settings: MenuSettings,
+    hasVaultPassword: Boolean,
+    tokens: NeuThemeTokens,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val bioAvailable = remember { SecurityUtils.canUseBiometric(context) }
+
+    var lockMode by remember { mutableStateOf(settings.vaultLockMode) }
+    var pwd1 by remember { mutableStateOf("") }
+    var pwd2 by remember { mutableStateOf("") }
+    var autoLock by remember { mutableStateOf(settings.vaultAutoLockMode) }
+    var bioEnabled by remember { mutableStateOf(settings.vaultBiometricEnabled) }
+    var errorMsg by remember { mutableStateOf("") }
+
+    NeuModalDialog("🛡 ОТДЕЛЬНАЯ ЗАЩИТА СЕЙФА", tokens, onDismiss = onDismiss) {
+        Column(
+            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Работает только для папок и блоков с замком 🔒, независимо от блокировки самого лаунчера.",
+                color = tokens.textMuted,
+                fontSize = 12.sp
+            )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("🔢 PIN (4–8)", lockMode == "pin", tokens, Modifier.weight(1f)) { lockMode = "pin" }
+                NeuChoiceChip("🔤 Пароль", lockMode == "password", tokens, Modifier.weight(1f)) { lockMode = "password" }
+            }
+
+            NeuMaskedField(
+                pwd1,
+                { pwd1 = it; errorMsg = "" },
+                if (hasVaultPassword) {
+                    if (lockMode == "pin") "Новый PIN Сейфа (пусто — без смены)" else "Новый пароль Сейфа (пусто — без смены)"
+                } else {
+                    if (lockMode == "pin") "PIN-код для Сейфа (4–8 цифр)" else "Пароль для Сейфа"
+                },
+                tokens
+            )
+            NeuMaskedField(
+                pwd2,
+                { pwd2 = it; errorMsg = "" },
+                if (lockMode == "pin") "Повторите PIN-код" else "Повторите пароль",
+                tokens
+            )
+
+            NeuSectionLabel("АВТОБЛОКИРОВКА СЕЙФА", tokens)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                listOf("0" to "Выкл", "1" to "1 мин", "5" to "5 мин", "bg" to "Сворач.").forEach { (k, lbl) ->
+                    NeuChoiceChip(lbl, autoLock == k, tokens, Modifier.weight(1f)) { autoLock = k }
+                }
+            }
+
+            if (bioAvailable) {
+                NeuCheckRow("ОТКРЫВАТЬ СЕЙФ ПО ОТПЕЧАТКУ / FACE ID", bioEnabled, tokens) { bioEnabled = it }
+            }
+
+            if (errorMsg.isNotEmpty()) {
+                Text(errorMsg, color = tokens.danger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("СОХРАНИТЬ", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                    if (!hasVaultPassword && pwd1.isEmpty()) {
+                        errorMsg = if (lockMode == "pin") "Введите PIN-код (4–8 цифр)" else "Введите пароль для Сейфа"
+                        return@NeuActionPill
+                    }
+                    if (pwd1.isNotEmpty() || pwd2.isNotEmpty()) {
+                        if (lockMode == "pin" && !pwd1.matches(Regex("^\\d{4,8}$"))) {
+                            errorMsg = "PIN должен содержать 4–8 цифр"
+                            return@NeuActionPill
+                        }
+                        if (pwd1 != pwd2) {
+                            errorMsg = "Коды не совпадают"
+                            return@NeuActionPill
+                        }
+                    }
+                    vm.setVaultPassword(pwd1, lockMode, autoLock, bioEnabled)
+                    vm.showToast("Защита Сейфа сохранена")
+                    onDismiss()
+                }
+                NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f), onClick = onDismiss)
+            }
+
+            if (hasVaultPassword) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    NeuActionPill("🔒 Закрыть Сейф", tokens, modifier = Modifier.weight(1f)) {
+                        vm.lockVaultNow()
+                        onDismiss()
+                    }
+                    NeuActionPill("Удалить защиту", tokens, isDanger = true, modifier = Modifier.weight(1f)) {
+                        vm.removeVaultPassword()
+                        onDismiss()
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 fun VaultPromptModal(
     vm: MenuViewModel,
     item: MenuItem,
     settings: MenuSettings,
+    vaultPasswordHash: String,
     tokens: NeuThemeTokens,
     onRequestBiometric: () -> Unit
 ) {
-    val isPin = settings.lockMode == "pin"
+    val useSeparate = vaultPasswordHash.isNotBlank()
+    val isPin = (if (useSeparate) settings.vaultLockMode else settings.lockMode) == "pin"
+    val bioEnabled = if (useSeparate) settings.vaultBiometricEnabled else settings.biometricEnabled
     var code by remember(item.id) { mutableStateOf("") }
     var err by remember(item.id) { mutableStateOf("") }
 
     LaunchedEffect(item.id) {
-        if (settings.biometricEnabled) onRequestBiometric()
+        if (bioEnabled) onRequestBiometric()
     }
 
     NeuModalDialog("🔒 ЛИЧНЫЙ СЕЙФ", tokens, onDismiss = { vm.dismissVaultPrompt() }) {
@@ -769,7 +882,7 @@ fun VaultPromptModal(
                         if (!vm.tryVaultUnlock(code)) err = "Неверный пароль"
                     }
                 }
-                if (settings.biometricEnabled) {
+                if (bioEnabled) {
                     NeuActionPill("🫆 Биометрия", tokens, modifier = Modifier.weight(1f), onClick = onRequestBiometric)
                 }
                 NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f)) { vm.dismissVaultPrompt() }
