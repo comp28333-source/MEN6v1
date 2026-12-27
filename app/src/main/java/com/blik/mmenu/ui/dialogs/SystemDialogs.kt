@@ -322,6 +322,28 @@ fun ActionSheetModal(
                 vm.moveTargetItemId.value = item.id
             }
 
+            if (item.parentId == MenuViewModel.DOCK_PARENT_ID && item.dockSlot >= 0) {
+                val dCols = settings.dockCols.coerceIn(3, 17)
+                val colInRow = item.dockSlot % dCols
+                val divs = settings.dockDividers.toSet()
+                if (colInRow < dCols - 1) {
+                    val hasRight = divs.contains(item.dockSlot)
+                    SheetActionBtn(if (hasRight) "| Убрать разделитель справа" else "| Добавить разделитель справа", tokens) {
+                        val next = if (hasRight) divs - item.dockSlot else divs + item.dockSlot
+                        vm.updateSettings(true) { it.copy(dockDividers = next.toList().sorted()) }
+                        onDismiss()
+                    }
+                }
+                if (colInRow > 0) {
+                    val leftSlot = item.dockSlot - 1
+                    val hasLeft = divs.contains(leftSlot)
+                    SheetActionBtn(if (hasLeft) "| Убрать разделитель слева" else "| Добавить разделитель слева", tokens) {
+                        val next = if (hasLeft) divs - leftSlot else divs + leftSlot
+                        vm.updateSettings(true) { it.copy(dockDividers = next.toList().sorted()) }
+                        onDismiss()
+                    }
+                }
+            }
             SheetActionBtn(if (isPinned) "📌 Убрать из Дока" else "📌 Закрепить в Док", tokens) {
                 vm.togglePinItem(item.id)
                 onDismiss()

@@ -82,6 +82,7 @@ fun DesktopScreen(
     storageSizeLabel: String,
     unreadCounts: Map<String, Int> = emptyMap(),
     onRequestPickDrawerPhoto: () -> Unit = {},
+    onRequestCropDrawerIcon: (String) -> Unit = {},
     widgetViewFactory: (MenuItem) -> View?
 ) {
     val context = LocalContext.current
@@ -567,6 +568,12 @@ fun DesktopScreen(
                             NeuActionPill("🖼 Фото", tokens, modifier = Modifier.weight(1f)) {
                                 showDrawerIconModal = false
                                 onRequestPickDrawerPhoto()
+                            }
+                            if (settings.appDrawerIcon.startsWith("file://") || settings.appDrawerIcon.startsWith("data:image/")) {
+                                NeuActionPill("✂", tokens) {
+                                    showDrawerIconModal = false
+                                    onRequestCropDrawerIcon(settings.appDrawerIcon)
+                                }
                             }
                             NeuActionPill("Сброс", tokens) {
                                 iconTxt = ""

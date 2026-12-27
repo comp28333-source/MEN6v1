@@ -465,7 +465,7 @@ internal fun StatusBarSettingsTab(vm: MenuViewModel, settings: MenuSettings, tok
 }
 
 @Composable
-internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: NeuThemeTokens, onPickDrawerIconPhoto: () -> Unit) {
+internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: NeuThemeTokens, onPickDrawerIconPhoto: () -> Unit, onCropDrawerIcon: (String) -> Unit = {}) {
     var showDrawerSvgPicker by remember { mutableStateOf(false) }
     var drawerIconInput by remember(settings.appDrawerIcon) {
         mutableStateOf(if (settings.appDrawerIcon.startsWith("data:image/") || settings.appDrawerIcon.startsWith("file://")) "" else settings.appDrawerIcon)
@@ -571,6 +571,97 @@ internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: 
             NeuCheckRow("Показывать кнопку диспетчера окон ⧉", settings.dockShowTasksBtn, tokens) { v -> vm.updateSettings(true) { it.copy(dockShowTasksBtn = v) } }
         }
 
+        NeuSectionLabel("РАЗДЕЛИТЕЛЬНЫЕ ПОЛОСЫ МЕЖДУ ИКОНКАМИ", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            val dCols = settings.dockCols.coerceIn(3, 17)
+            val dRows = settings.dockRows.coerceIn(1, 2)
+            val curDivs = settings.dockDividers.toSet()
+            Text("Нажмите на промежуток «|» между ячейками:", color = tokens.textMuted, fontSize = 11.sp)
+            for (r in 0 until dRows) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (c in 0 until dCols) {
+                        val slot = r * dCols + c
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(26.dp)
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(tokens.surfaceAlt.copy(alpha = 0.6f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("${slot + 1}", color = tokens.textMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        }
+                        if (c < dCols - 1) {
+                            val active = curDivs.contains(slot)
+                            Box(
+                                modifier = Modifier
+                                    .width(16.dp)
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                                    .background(if (active) tokens.accent else tokens.inputBg)
+                                    .border(1.dp, if (active) tokens.accent else tokens.borderColor, RoundedCornerShape(4.dp))
+                                    .clickable {
+                                        val next = if (active) curDivs - slot else curDivs + slot
+                                        vm.updateSettings(true) { it.copy(dockDividers = next.toList().sorted()) }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("|", color = if (active) tokens.accentContrast else tokens.textMuted, fontSize = 12.sp, fontWeight = FontWeight.ExtraBold)
+                            }
+                        }
+                    }
+                }
+            }
+
+            NeuSectionLabel("ВИД ПОЛОСЫ", tokens)
+            val divStyles = listOf("solid" to "Сплошная", "dashed" to "Пунктир", "dotted" to "Точки", "gradient" to "Градиент", "glow" to "Неон")
+            divStyles.chunked(3).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                    row.forEach { (k, lbl) ->
+                        NeuChoiceChip(lbl, settings.dockDividerStyle == k, tokens, Modifier.weight(1f)) {
+                            vm.updateSettings(true) { it.copy(dockDividerStyle = k) }
+                        }
+                    }
+                    if (row.size == 2) Spacer(Modifier.weight(1f))
+                }
+            }
+
+            NeuSliderRow("ВЫСОТА ПОЛОСЫ (% ОТ ИКОНКИ)", settings.dockDividerHeightPct.toFloat(), 20f..100f, "%", tokens) { v ->
+                vm.updateSettings { it.copy(dockDividerHeightPct = v.roundToInt()) }
+            }
+            NeuSliderRow("ТОЛЩИНА ПОЛОСЫ", settings.dockDividerWidthDp.toFloat(), 1f..8f, "DP", tokens) { v ->
+                vm.updateSettings { it.copy(dockDividerWidthDp = v.roundToInt()) }
+            }
+            NeuSliderRow("ПРОЗРАЧНОСТЬ ПОЛОСЫ", settings.dockDividerOpacity.toFloat(), 10f..100f, "%", tokens) { v ->
+                vm.updateSettings { it.copy(dockDividerOpacity = v.roundToInt()) }
+            }
+
+            var divHexInput by remember(settings.dockDividerColorHex) { mutableStateOf(settings.dockDividerColorHex.uppercase()) }
+            NeuSectionLabel("ЦВЕТ ПОЛОСЫ (ПУСТО = АВТО)", tokens, divHexInput.ifBlank { "АВТО" })
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                NeuActionPill("Авто", tokens) {
+                    divHexInput = ""
+                    vm.updateSettings(true) { it.copy(dockDividerColorHex = "") }
+                }
+                listOf("#FFFFFF", "#000000", "#007AFF", "#10B981", "#F43F5E", "#EAB308").forEach { hex ->
+                    Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(parseHexColor(hex)).border(1.dp, Color.Gray, CircleShape).clickable {
+                        divHexInput = hex
+                        vm.updateSettings(true) { it.copy(dockDividerColorHex = hex) }
+                    })
+                }
+            }
+            NeuInputField(divHexInput, { v ->
+                divHexInput = v
+                if (v.isBlank() || v.matches(Regex("^#[0-9a-fA-F]{6}$"))) {
+                    vm.updateSettings(true) { it.copy(dockDividerColorHex = v.trim()) }
+                }
+            }, "#FFFFFF или пусто", tokens)
+        }
+
         NeuSectionLabel("КНОПКА ПРИЛОЖЕНИЙ (ПЕРЕМЕЩАЕМАЯ)", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             NeuCheckRow("ПОКАЗЫВАТЬ КНОПКУ ПРИЛОЖЕНИЙ", settings.appDrawerDockBtn, tokens) { v -> vm.setAppDrawerButtonVisible(v) }
@@ -580,6 +671,9 @@ internal fun DockSettingsTab(vm: MenuViewModel, settings: MenuSettings, tokens: 
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NeuActionPill("✨ Иконки", tokens, modifier = Modifier.weight(1f)) { showDrawerSvgPicker = true }
                         NeuActionPill("🖼 Фото", tokens, modifier = Modifier.weight(1f), onClick = onPickDrawerIconPhoto)
+                        if (settings.appDrawerIcon.startsWith("file://") || settings.appDrawerIcon.startsWith("data:image/")) {
+                            NeuActionPill("✂", tokens) { onCropDrawerIcon(settings.appDrawerIcon) }
+                        }
                         NeuActionPill("Сброс", tokens) { drawerIconInput = ""; vm.updateDrawerIconEverywhere("") }
                     }
                     NeuInputField(drawerIconInput, { v -> drawerIconInput = v; vm.updateDrawerIconEverywhere(v.trim()) }, "URL, <svg> или эмодзи", tokens)

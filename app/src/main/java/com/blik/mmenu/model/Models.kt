@@ -67,6 +67,12 @@ data class MenuSettings(
     val dockBgHex: String = "#202630",
     val dockBorderHex: String = "#007AFF",
     val dockLabelFontSize: Int = 10,
+    val dockDividers: List<Int> = emptyList(),
+    val dockDividerWidthDp: Int = 2,
+    val dockDividerHeightPct: Int = 65,
+    val dockDividerStyle: String = "solid", // "solid" | "dashed" | "dotted" | "gradient" | "glow"
+    val dockDividerColorHex: String = "",
+    val dockDividerOpacity: Int = 75,
     val dockShowLabels: Boolean = false,
     val dockShowEmptyAdd: Boolean = true,
     val dockShowRunning: Boolean = true,

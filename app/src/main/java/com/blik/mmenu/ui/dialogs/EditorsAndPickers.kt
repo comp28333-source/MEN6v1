@@ -136,6 +136,7 @@ fun CategoryEditorDialog(
     pickedIconDataUrl: String?,
     onClearPickedIcon: () -> Unit,
     onRequestPickPhoto: () -> Unit
+    onRequestCropIcon: (String) -> Unit = {},
 ) {
     val existing = remember(editCatId, allItems) {
         editCatId?.let { id -> allItems.find { it.id == id && it.type == "category" } }
@@ -146,7 +147,7 @@ fun CategoryEditorDialog(
     var parentId by remember(editCatId, defaultParentId) { mutableStateOf(existing?.parentId ?: defaultParentId) }
     var iconValue by remember(editCatId) { mutableStateOf(existing?.icon ?: "") }
     var iconInputText by remember(editCatId) {
-        mutableStateOf(if (existing?.icon?.startsWith("data:image/") == true) "" else (existing?.icon ?: ""))
+        mutableStateOf(if ((existing?.icon?.startsWith("data:image/") == true || existing?.icon?.startsWith("file://") == true)) "" else (existing?.icon ?: ""))
     }
     var pinned by remember(editCatId) { mutableStateOf(existing != null && settings.pinnedIds.contains(existing.id)) }
     var locked by remember(editCatId) { mutableStateOf(existing?.locked ?: false) }
@@ -202,6 +203,9 @@ fun CategoryEditorDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NeuActionPill("✨ Иконки", tokens) { showSvgPicker = true }
                         NeuActionPill("🖼 Фото", tokens, onClick = onRequestPickPhoto)
+                        if (iconValue.startsWith("file://") || iconValue.startsWith("data:image/")) {
+                            NeuActionPill("✂", tokens) { onRequestCropIcon(iconValue) }
+                        }
                         NeuActionPill("Сброс", tokens) { iconValue = ""; iconInputText = "" }
                     }
                     NeuInputField(iconInputText, {
@@ -336,6 +340,7 @@ fun BlockEditorDialog(
     onClearPickedIcon: () -> Unit,
     onClearPickedHtml: () -> Unit,
     onRequestPickPhoto: () -> Unit,
+    onRequestCropIcon: (String) -> Unit = {},
     onRequestPickHtml: () -> Unit,
     onExportSingleJson: (String) -> Unit,
     onExportSingleHtml: (String, String) -> Unit
@@ -350,7 +355,7 @@ fun BlockEditorDialog(
     var parentId by remember(editBlockId, defaultParentId) { mutableStateOf(existing?.parentId ?: defaultParentId) }
     var iconValue by remember(editBlockId) { mutableStateOf(existing?.icon ?: "") }
     var iconInputText by remember(editBlockId) {
-        mutableStateOf(if (existing?.icon?.startsWith("data:image/") == true) "" else (existing?.icon ?: ""))
+        mutableStateOf(if ((existing?.icon?.startsWith("data:image/") == true || existing?.icon?.startsWith("file://") == true)) "" else (existing?.icon ?: ""))
     }
     var code by remember(editBlockId, prefillCode) { mutableStateOf(existing?.code ?: prefillCode ?: "") }
     var adaptTheme by remember(editBlockId) { mutableStateOf(existing?.adaptTheme ?: true) }
@@ -420,6 +425,9 @@ fun BlockEditorDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NeuActionPill("✨ Иконки", tokens) { showSvgPicker = true }
                         NeuActionPill("🖼 Фото", tokens, onClick = onRequestPickPhoto)
+                        if (iconValue.startsWith("file://") || iconValue.startsWith("data:image/")) {
+                            NeuActionPill("✂", tokens) { onRequestCropIcon(iconValue) }
+                        }
                         NeuActionPill("Сброс", tokens) { iconValue = ""; iconInputText = "" }
                     }
                     NeuInputField(iconInputText, {
@@ -713,6 +721,7 @@ fun AppItemEditorDialog(
     pickedIconDataUrl: String?,
     onClearPickedIcon: () -> Unit,
     onRequestPickPhoto: () -> Unit,
+    onRequestCropIcon: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val existing = remember(editAppId, allItems) {
@@ -759,6 +768,9 @@ fun AppItemEditorDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NeuActionPill("✨ Иконки", tokens) { showSvgPicker = true }
                         NeuActionPill("🖼 Фото", tokens, onClick = onRequestPickPhoto)
+                        if (iconValue.startsWith("file://") || iconValue.startsWith("data:image/")) {
+                            NeuActionPill("✂", tokens) { onRequestCropIcon(iconValue) }
+                        }
                         NeuActionPill("Сброс", tokens) { iconValue = ""; iconInputText = "" }
                     }
                     NeuInputField(iconInputText, {
@@ -883,6 +895,7 @@ fun PythonEditorDialog(
     onClearPickedIcon: () -> Unit,
     onClearPickedPy: () -> Unit,
     onRequestPickPhoto: () -> Unit,
+    onRequestCropIcon: (String) -> Unit = {},
     onRequestPickPyFile: () -> Unit,
     onExportSinglePy: (String, String) -> Unit
 ) {
@@ -895,7 +908,7 @@ fun PythonEditorDialog(
     var parentId by remember(editPythonId, defaultParentId) { mutableStateOf(existing?.parentId ?: defaultParentId) }
     var iconValue by remember(editPythonId) { mutableStateOf(existing?.icon ?: "") }
     var iconInputText by remember(editPythonId) {
-        mutableStateOf(if (existing?.icon?.startsWith("data:image/") == true) "" else (existing?.icon ?: ""))
+        mutableStateOf(if ((existing?.icon?.startsWith("data:image/") == true || existing?.icon?.startsWith("file://") == true)) "" else (existing?.icon ?: ""))
     }
     var code by remember(editPythonId) { mutableStateOf(existing?.code ?: "") }
     var pythonMode by remember(editPythonId) { mutableStateOf(existing?.pythonMode ?: "builtin") }
@@ -953,6 +966,9 @@ fun PythonEditorDialog(
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         NeuActionPill("✨ Иконки", tokens) { showSvgPicker = true }
                         NeuActionPill("🖼 Фото", tokens, onClick = onRequestPickPhoto)
+                        if (iconValue.startsWith("file://") || iconValue.startsWith("data:image/")) {
+                            NeuActionPill("✂", tokens) { onRequestCropIcon(iconValue) }
+                        }
                         NeuActionPill("Сброс", tokens) { iconValue = ""; iconInputText = "" }
                     }
                     NeuInputField(iconInputText, { iconInputText = it; iconValue = it.trim() }, "URL, <svg> или эмодзи", tokens)

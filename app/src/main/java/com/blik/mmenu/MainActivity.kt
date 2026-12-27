@@ -332,6 +332,8 @@ class MainActivity : FragmentActivity() {
         var pendingWebPermRequest by remember { mutableStateOf<PermissionRequest?>(null) }
         var iconPickTarget by remember { mutableStateOf("block") }
         var pendingWidget by remember { mutableStateOf<Pair<Int, WidgetProviderItem>?>(null) }
+        var cropTargetUri by remember { mutableStateOf<Uri?>(null) }
+        var cropTargetPath by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(settings.flagSecure) {
             SystemBarsUtils.setFlagSecure(this@MainActivity, settings.flagSecure)
@@ -442,21 +444,8 @@ class MainActivity : FragmentActivity() {
 
         val iconPhotoPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
             if (uri != null) {
-                scope.launch(Dispatchers.IO) {
-                    val mediaUrl = ImageAndFileUtils.saveImageUriToMediaFile(this@MainActivity, uri, 192, false)
-                    withContext(Dispatchers.Main) {
-                        if (mediaUrl != null) {
-                            when (iconPickTarget) {
-                                "category" -> pickedCatIconUrl = mediaUrl
-                                "app" -> pickedAppIconUrl = mediaUrl
-                                "drawer" -> pickedDrawerIconUrl = mediaUrl
-                                "python" -> pickedPyIconUrl = mediaUrl
-                                else -> pickedBlockIconUrl = mediaUrl
-                            }
-                            vm.showToast("Иконка загружена")
-                        } else vm.showToast("Не удалось загрузить иконку")
-                    }
-                }
+                cropTargetPath = null
+                cropTargetUri = uri
             }
         }
 
@@ -610,6 +599,7 @@ class MainActivity : FragmentActivity() {
                     storageSizeLabel = storageSizeLabel,
                     unreadCounts = unreadCounts,
                     onRequestPickDrawerPhoto = { iconPickTarget = "drawer"; iconPhotoPicker.launch("image/*") },
+                    onRequestCropDrawerIcon = { cur -> iconPickTarget = "drawer"; cropTargetUri = null; cropTargetPath = cur },
                     widgetViewFactory = { item -> getOrCreateWidgetView(item, settings.desktopCols, settings.desktopRows) }
                 )
 
@@ -663,6 +653,7 @@ class MainActivity : FragmentActivity() {
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
                         onPickVideoWallpaper = { videoWallpaperPicker.launch("video/*") },
                         onPickDrawerIconPhoto = { iconPickTarget = "drawer"; iconPhotoPicker.launch("image/*") },
+                        onCropDrawerIcon = { cur -> iconPickTarget = "drawer"; cropTargetUri = null; cropTargetPath = cur },
                         onOpenExportFull = openFullExport
                     )
                 }
@@ -672,7 +663,8 @@ class MainActivity : FragmentActivity() {
                         vm = vm, settings = settings, tokens = tokens, allItems = allItems,
                         editCatId = editCatId, defaultParentId = catEditorParentId,
                         pickedIconDataUrl = pickedCatIconUrl, onClearPickedIcon = { pickedCatIconUrl = null },
-                        onRequestPickPhoto = { iconPickTarget = "category"; iconPhotoPicker.launch("image/*") }
+                        onRequestPickPhoto = { iconPickTarget = "category"; iconPhotoPicker.launch("image/*") },
+                        onRequestCropIcon = { cur -> iconPickTarget = "category"; cropTargetUri = null; cropTargetPath = cur }
                     )
                 }
 
@@ -683,6 +675,7 @@ class MainActivity : FragmentActivity() {
                         pickedIconDataUrl = pickedPyIconUrl, pickedPyContent = pickedPyContent,
                         onClearPickedIcon = { pickedPyIconUrl = null }, onClearPickedPy = { pickedPyContent = null },
                         onRequestPickPhoto = { iconPickTarget = "python"; iconPhotoPicker.launch("image/*") },
+                        onRequestCropIcon = { cur -> iconPickTarget = "python"; cropTargetUri = null; cropTargetPath = cur },
                         onRequestPickPyFile = { pyFilePicker.launch(arrayOf("text/x-python", "text/plain", "*/*")) },
                         onExportSinglePy = { title, pyCode ->
                             val safe = title.lowercase().replace(Regex("[^a-zа-я0-9_-]+"), "_")
@@ -698,6 +691,7 @@ class MainActivity : FragmentActivity() {
                         pickedIconDataUrl = pickedBlockIconUrl, pickedHtmlContent = pickedBlockHtml,
                         onClearPickedIcon = { pickedBlockIconUrl = null }, onClearPickedHtml = { pickedBlockHtml = null },
                         onRequestPickPhoto = { iconPickTarget = "block"; iconPhotoPicker.launch("image/*") },
+                        onRequestCropIcon = { cur -> iconPickTarget = "block"; cropTargetUri = null; cropTargetPath = cur },
                         onRequestPickHtml = { htmlFilePicker.launch(arrayOf("text/html", "text/plain", "*/*")) },
                         onExportSingleJson = openSingleBlockJson,
                         onExportSingleHtml = { title, htmlCode ->
@@ -713,6 +707,7 @@ class MainActivity : FragmentActivity() {
                         editAppId = editAppId!!, pickedIconDataUrl = pickedAppIconUrl,
                         onClearPickedIcon = { pickedAppIconUrl = null },
                         onRequestPickPhoto = { iconPickTarget = "app"; iconPhotoPicker.launch("image/*") },
+                        onRequestCropIcon = { cur -> iconPickTarget = "app"; cropTargetUri = null; cropTargetPath = cur },
                         onDismiss = { vm.showAppEditor.value = false }
                     )
                 }
@@ -821,6 +816,27 @@ class MainActivity : FragmentActivity() {
                                 subtitle = "Подтвердите вход",
                                 onSuccess = { vm.unlockAppWithBiometric() }, onError = { vm.showToast(it) }
                             )
+                        }
+                    )
+                }
+
+
+                if (cropTargetUri != null || cropTargetPath != null) {
+                    IconCropDialog(
+                        sourceUri = cropTargetUri,
+                        sourcePath = cropTargetPath,
+                        onCancel = { cropTargetUri = null; cropTargetPath = null },
+                        onSaved = { savedUrl ->
+                            cropTargetUri = null
+                            cropTargetPath = null
+                            when (iconPickTarget) {
+                                "category" -> pickedCatIconUrl = savedUrl
+                                "app" -> pickedAppIconUrl = savedUrl
+                                "drawer" -> pickedDrawerIconUrl = savedUrl
+                                "python" -> pickedPyIconUrl = savedUrl
+                                else -> pickedBlockIconUrl = savedUrl
+                            }
+                            vm.showToast("Иконка применена")
                         }
                     )
                 }

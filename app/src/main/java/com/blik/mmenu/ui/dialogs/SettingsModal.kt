@@ -248,6 +248,7 @@ fun SettingsModal(
     onPickWallpaper: () -> Unit,
     onPickVideoWallpaper: () -> Unit,
     onPickDrawerIconPhoto: () -> Unit,
+    onCropDrawerIcon: (String) -> Unit = {},
     onOpenExportFull: () -> Unit
 ) {
     val activeTab by vm.settingsTab.collectAsState()
@@ -288,7 +289,7 @@ fun SettingsModal(
             3 -> ThemesAndStyleSettingsTab(vm, settings, tokens)
             4 -> WallpapersSettingsTab(vm, settings, tokens, onPickWallpaper, onPickVideoWallpaper)
             5 -> StatusBarSettingsTab(vm, settings, tokens)
-            6 -> DockSettingsTab(vm, settings, tokens, onPickDrawerIconPhoto)
+            6 -> DockSettingsTab(vm, settings, tokens, onPickDrawerIconPhoto, onCropDrawerIcon)
             else -> ManageItemsTab(vm, tokens, allItems)
         }
     }

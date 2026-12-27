@@ -24,6 +24,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +42,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -551,6 +554,13 @@ fun OsDockBar(
     val slotBounds = remember { mutableStateMapOf<Int, Rect>() }
     var internalHoverSlot by remember { mutableStateOf<Int?>(null) }
     val curHover = hoveredDockSlot ?: internalHoverSlot
+    val dividerSet = remember(settings.dockDividers) { settings.dockDividers.toSet() }
+    val divBaseColor = if (settings.dockDividerColorHex.matches(Regex("^#[0-9a-fA-F]{6}$"))) {
+        parseHexColor(settings.dockDividerColorHex, tokens.accent)
+    } else tokens.textMuted
+    val divColor = divBaseColor.copy(alpha = settings.dockDividerOpacity.coerceIn(10, 100) / 100f)
+    val divHeightDp = btnSize * (settings.dockDividerHeightPct.coerceIn(20, 100) / 100f)
+    val divWidthDp = settings.dockDividerWidthDp.coerceIn(1, 8).dp
 
     val effectiveRunning = if (settings.dockShowRunning) runningExtraItems else emptyList()
     val dockFullyTransparent = settings.dockStyle == "transparent" || settings.dockOpacity <= 0
@@ -782,6 +792,14 @@ fun OsDockBar(
                             Spacer(Modifier.size(btnSize))
                         }
                     }
+                    if (c < cols - 1 && dividerSet.contains(slotIdx)) {
+                        DockDividerLine(
+                            heightDp = divHeightDp,
+                            widthDp = divWidthDp,
+                            style = settings.dockDividerStyle,
+                            color = divColor
+                        )
+                    }
                 }
 
                 if (r == 0) {
@@ -830,6 +848,71 @@ fun OsDockBar(
                     .height(2.5.dp)
                     .clip(CircleShape)
                     .background(if (settings.dockCustomColors) customBorderCol else tokens.accent)
+            )
+        }
+    }
+}
+
+@Composable
+private fun DockDividerLine(
+    heightDp: Dp,
+    widthDp: Dp,
+    style: String,
+    color: Color
+) {
+    when (style) {
+        "gradient" -> {
+            Box(
+                modifier = Modifier
+                    .width(widthDp)
+                    .height(heightDp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(Color.Transparent, color, Color.Transparent)))
+            )
+        }
+        "glow" -> {
+            Box(
+                modifier = Modifier
+                    .width(widthDp)
+                    .height(heightDp)
+                    .drawWithCache {
+                        val gp = android.graphics.Paint().apply {
+                            isAntiAlias = true
+                            this.color = color.toArgb()
+                            maskFilter = BlurMaskFilter(5f * density, BlurMaskFilter.Blur.NORMAL)
+                        }
+                        onDrawBehind {
+                            drawIntoCanvas { cv ->
+                                cv.nativeCanvas.drawRoundRect(0f, 0f, size.width, size.height, size.width / 2f, size.width / 2f, gp)
+                            }
+                        }
+                    }
+                    .clip(CircleShape)
+                    .background(color)
+            )
+        }
+        "dashed", "dotted" -> {
+            Canvas(modifier = Modifier.width(widthDp).height(heightDp)) {
+                val sw = size.width.coerceAtLeast(1f)
+                val dashOn = if (style == "dotted") sw * 1.1f else sw * 3.2f
+                val dashOff = if (style == "dotted") sw * 2.2f else sw * 2.6f
+                drawLine(
+                    color = color,
+                    start = Offset(size.width / 2f, 0f),
+                    end = Offset(size.width / 2f, size.height),
+                    strokeWidth = sw,
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(dashOn, dashOff), 0f)
+                )
+            }
+        }
+        else -> {
+            Box(
+                modifier = Modifier
+                    .width(widthDp)
+                    .height(heightDp)
+                    .clip(CircleShape)
+                    .background(color)
             )
         }
     }
