@@ -51,7 +51,6 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val currentDesktopPage = MutableStateFlow(0)
     val dockTargetSlot = MutableStateFlow<Int?>(null)
     val isWallpaperPaused = MutableStateFlow(false)
-    var onWallpaperPointer: ((Float, Float, String) -> Unit)? = null
 
     internal val _passwordHash = MutableStateFlow("")
     val passwordHash: StateFlow<String> = _passwordHash.asStateFlow()

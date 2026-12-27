@@ -325,7 +325,6 @@ class MainActivity : FragmentActivity() {
         var pickedDrawerIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedPyIconUrl by remember { mutableStateOf<String?>(null) }
         var pickedBlockHtml by remember { mutableStateOf<Pair<String, String>?>(null) }
-        var pickedHtml3dCode by remember { mutableStateOf<String?>(null) }
         var pickedPyContent by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pickedImportPayload by remember { mutableStateOf<Pair<String, String>?>(null) }
         var pendingSaveContent by remember { mutableStateOf<String?>(null) }
@@ -422,18 +421,6 @@ class MainActivity : FragmentActivity() {
                             vm.updateSettings(true) { it.copy(wallpaperVideoPath = vPath, wallpaper = "video") }
                             vm.showToast("Видеообои установлены")
                         } else vm.showToast("Не удалось загрузить видео")
-                    }
-                }
-            }
-        }
-
-        val html3dWallpaperPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-            if (uri != null) {
-                scope.launch(Dispatchers.IO) {
-                    val txt = ImageAndFileUtils.readTextFromUri(this@MainActivity, uri)
-                    withContext(Dispatchers.Main) {
-                        if (!txt.isNullOrBlank()) { pickedHtml3dCode = txt; vm.showToast("3D HTML загружен") }
-                        else vm.showToast("Ошибка чтения файла")
                     }
                 }
             }
@@ -608,8 +595,7 @@ class MainActivity : FragmentActivity() {
                 DesktopWallpaperLayer(
                     settings = settings,
                     tokens = tokens,
-                    isPaused = wpEffectivePaused,
-                    onRegisterPointerCallback = { cb -> vm.onWallpaperPointer = cb }
+                    isPaused = wpEffectivePaused
                 )
 
                 DesktopScreen(
@@ -676,9 +662,6 @@ class MainActivity : FragmentActivity() {
                         onClearPickedDrawerIcon = { pickedDrawerIconUrl = null },
                         onPickWallpaper = { wallpaperPicker.launch("image/*") },
                         onPickVideoWallpaper = { videoWallpaperPicker.launch("video/*") },
-                        onPickHtml3dFile = { html3dWallpaperPicker.launch(arrayOf("text/html", "text/plain", "*/*")) },
-                        pickedHtml3dCode = pickedHtml3dCode,
-                        onClearPickedHtml3d = { pickedHtml3dCode = null },
                         onPickDrawerIconPhoto = { iconPickTarget = "drawer"; iconPhotoPicker.launch("image/*") },
                         onOpenExportFull = openFullExport
                     )

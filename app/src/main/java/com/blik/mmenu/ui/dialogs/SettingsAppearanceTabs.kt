@@ -382,10 +382,7 @@ internal fun WallpapersSettingsTab(
     settings: MenuSettings,
     tokens: NeuThemeTokens,
     onPickWallpaper: () -> Unit,
-    onPickVideoWallpaper: () -> Unit,
-    onPickHtml3dFile: () -> Unit,
-    pickedHtml3dCode: String?,
-    onClearPickedHtml3d: () -> Unit
+    onPickVideoWallpaper: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -415,58 +412,6 @@ internal fun WallpapersSettingsTab(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                 NeuActionPill("🖼 Фото-обои", tokens, isPrimary = settings.wallpaper == "custom", modifier = Modifier.weight(1f), onClick = onPickWallpaper)
                 NeuActionPill("🎬 Видео (MP4)", tokens, isPrimary = settings.wallpaper == "video", modifier = Modifier.weight(1f), onClick = onPickVideoWallpaper)
-            }
-            NeuActionPill("🧊 Интерактивные 3D HTML обои", tokens, isPrimary = settings.wallpaper == "html3d", modifier = Modifier.fillMaxWidth()) {
-                vm.updateSettings(true) { it.copy(wallpaper = "html3d") }
-            }
-
-            if (settings.wallpaper == "html3d") {
-                var showHtml3dEditor by remember { mutableStateOf(false) }
-                var html3dDraft by remember(settings.wallpaperHtml3dCode) { mutableStateOf(settings.wallpaperHtml3dCode) }
-                LaunchedEffect(pickedHtml3dCode) {
-                    if (!pickedHtml3dCode.isNullOrBlank()) {
-                        html3dDraft = pickedHtml3dCode
-                        vm.updateSettings(true) { it.copy(wallpaper = "html3d", wallpaperHtml3dPreset = "custom", wallpaperHtml3dCode = pickedHtml3dCode) }
-                        onClearPickedHtml3d()
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    AppPresets.HTML3D_PRESETS.forEach { (k, lbl, _) ->
-                        NeuChoiceChip(lbl, settings.wallpaperHtml3dPreset == k, tokens, Modifier.weight(1f)) {
-                            vm.updateSettings(true) { it.copy(wallpaper = "html3d", wallpaperHtml3dPreset = k) }
-                        }
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                    NeuChoiceChip("Свой HTML", settings.wallpaperHtml3dPreset == "custom", tokens, Modifier.weight(1f)) { showHtml3dEditor = true }
-                    NeuActionPill("📁 .html", tokens, onClick = onPickHtml3dFile)
-                }
-                NeuCheckRow("Интерактивная реакция 3D-обоев на касания", settings.wallpaperInteractive3d, tokens) { v ->
-                    vm.updateSettings(true) { it.copy(wallpaperInteractive3d = v) }
-                }
-
-                if (showHtml3dEditor) {
-                    NeuModalDialog("КОД 3D HTML ОБОЕВ", tokens, wide = true, onDismiss = { showHtml3dEditor = false }) {
-                        Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Box(modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 280.dp).neuInset(tokens).padding(10.dp)) {
-                                BasicTextField(
-                                    value = html3dDraft,
-                                    onValueChange = { html3dDraft = it },
-                                    textStyle = TextStyle(color = tokens.text, fontSize = 12.sp, fontFamily = FontFamily.Monospace),
-                                    cursorBrush = SolidColor(tokens.accent),
-                                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                                )
-                            }
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                NeuActionPill("ПРИМЕНИТЬ", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
-                                    vm.updateSettings(true) { it.copy(wallpaper = "html3d", wallpaperHtml3dPreset = "custom", wallpaperHtml3dCode = html3dDraft) }
-                                    showHtml3dEditor = false
-                                }
-                                NeuActionPill("ОТМЕНА", tokens, modifier = Modifier.weight(1f)) { showHtml3dEditor = false }
-                            }
-                        }
-                    }
-                }
             }
         }
 

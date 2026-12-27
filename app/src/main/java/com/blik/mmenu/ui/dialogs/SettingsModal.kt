@@ -247,9 +247,6 @@ fun SettingsModal(
     onClearPickedDrawerIcon: () -> Unit,
     onPickWallpaper: () -> Unit,
     onPickVideoWallpaper: () -> Unit,
-    onPickHtml3dFile: () -> Unit,
-    pickedHtml3dCode: String?,
-    onClearPickedHtml3d: () -> Unit,
     onPickDrawerIconPhoto: () -> Unit,
     onOpenExportFull: () -> Unit
 ) {
@@ -289,7 +286,7 @@ fun SettingsModal(
             1 -> DesktopGridSettingsTab(vm, settings, tokens, activeCat)
             2 -> StartMenuSettingsTab(vm, settings, tokens)
             3 -> ThemesAndStyleSettingsTab(vm, settings, tokens)
-            4 -> WallpapersSettingsTab(vm, settings, tokens, onPickWallpaper, onPickVideoWallpaper, onPickHtml3dFile, pickedHtml3dCode, onClearPickedHtml3d)
+            4 -> WallpapersSettingsTab(vm, settings, tokens, onPickWallpaper, onPickVideoWallpaper)
             5 -> StatusBarSettingsTab(vm, settings, tokens)
             6 -> DockSettingsTab(vm, settings, tokens, onPickDrawerIconPhoto)
             else -> ManageItemsTab(vm, tokens, allItems)

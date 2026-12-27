@@ -1230,8 +1230,6 @@ fun MenuViewModel.applyCustomThemePack(pack: CustomThemePack) {
     if (normalized.wallpaperImageBase64.isNotBlank()) {
         nextWallpaper = "custom"
         nextWpImage = normalized.wallpaperImageBase64
-    } else if (normalized.wallpaperHtml3dCode.isNotBlank()) {
-        nextWallpaper = "html3d"
     }
 
     updateSettings(true) { cur ->
@@ -1258,8 +1256,6 @@ fun MenuViewModel.applyCustomThemePack(pack: CustomThemePack) {
             textShadow = normalized.textShadow,
             wallpaper = nextWallpaper,
             wallpaperImage = nextWpImage,
-            wallpaperHtml3dPreset = if (normalized.wallpaperHtml3dCode.isNotBlank()) "custom" else cur.wallpaperHtml3dPreset,
-            wallpaperHtml3dCode = normalized.wallpaperHtml3dCode.ifBlank { cur.wallpaperHtml3dCode }
         )
     }
     showToast("Тема «${normalized.name}» применена!")
@@ -1312,8 +1308,7 @@ fun MenuViewModel.buildCurrentThemePackJson(): String {
         fontFamily = s.fontFamily,
         uppercase = s.uppercase,
         textShadow = s.textShadow,
-        wallpaper = s.wallpaper,
-        wallpaperHtml3dCode = if (s.wallpaper == "html3d") s.wallpaperHtml3dCode else ""
+        wallpaper = s.wallpaper
     )
     return db.json.encodeToString(pack)
 }

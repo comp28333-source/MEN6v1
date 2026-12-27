@@ -1,6 +1,5 @@
 package com.blik.mmenu.ui.theme
 
-import android.annotation.SuppressLint
 import android.graphics.BlurMaskFilter
 import android.graphics.Matrix
 import android.net.Uri
@@ -12,9 +11,6 @@ import androidx.media3.common.VideoSize
 import androidx.media3.exoplayer.ExoPlayer
 import java.io.File
 import android.view.ViewGroup
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -550,13 +546,11 @@ fun Modifier.neuInset(
         .border(1.dp, tokens.borderColor, shape)
 }
 
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun DesktopWallpaperLayer(
     settings: MenuSettings,
     tokens: NeuThemeTokens,
     isPaused: Boolean = false,
-    onRegisterPointerCallback: (((Float, Float, String) -> Unit)?) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier.fillMaxSize().background(tokens.bg)) {
@@ -575,7 +569,6 @@ fun DesktopWallpaperLayer(
                 onDispose {
                     playerRef?.release()
                     playerRef = null
-                    onRegisterPointerCallback(null)
                 }
             }
 
@@ -623,68 +616,6 @@ fun DesktopWallpaperLayer(
                         }
                         playerRef = exo
                         tv
-                    }
-                )
-            }
-        } else if (wpKey == "html3d") {
-            val htmlSource = remember(settings.wallpaperHtml3dPreset, settings.wallpaperHtml3dCode) {
-                if (settings.wallpaperHtml3dPreset == "custom" && settings.wallpaperHtml3dCode.isNotBlank()) {
-                    settings.wallpaperHtml3dCode
-                } else {
-                    AppPresets.HTML3D_PRESETS.find { it.first == settings.wallpaperHtml3dPreset }?.third
-                        ?: AppPresets.HTML3D_PRESETS.first().third
-                }
-            }
-            var wpWebView by remember(htmlSource) { mutableStateOf<WebView?>(null) }
-
-            LaunchedEffect(isPaused, wpWebView) {
-                val wv = wpWebView ?: return@LaunchedEffect
-                if (isPaused) wv.onPause() else wv.onResume()
-            }
-
-            DisposableEffect(htmlSource) {
-                onDispose {
-                    onRegisterPointerCallback(null)
-                    wpWebView?.let { wv ->
-                        wv.stopLoading()
-                        wv.destroy()
-                    }
-                    wpWebView = null
-                }
-            }
-
-            key(htmlSource) {
-                AndroidView(
-                    modifier = Modifier.fillMaxSize(),
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = ViewGroup.LayoutParams(
-                                ViewGroup.LayoutParams.MATCH_PARENT,
-                                ViewGroup.LayoutParams.MATCH_PARENT
-                            )
-                            setBackgroundColor(tokens.bg.toArgb())
-                            this.settings.javaScriptEnabled = true
-                            this.settings.domStorageEnabled = true
-                            this.settings.useWideViewPort = true
-                            this.settings.loadWithOverviewMode = false
-                            this.settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
-                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
-                                this.settings.safeBrowsingEnabled = false
-                            }
-                            webViewClient = WebViewClient()
-                            loadDataWithBaseURL("https://mmenu6.local/", htmlSource, "text/html", "UTF-8", null)
-                            wpWebView = this
-
-                            var lastPush = 0L
-                            onRegisterPointerCallback { nx, ny, phase ->
-                                val now = System.currentTimeMillis()
-                                if (phase == "move" && now - lastPush < 32L) return@onRegisterPointerCallback
-                                lastPush = now
-                                post {
-                                    evaluateJavascript("if(window.__wallpaperPointer) window.__wallpaperPointer($nx, $ny, '$phase');", null)
-                                }
-                            }
-                        }
                     }
                 )
             }
