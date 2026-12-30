@@ -315,6 +315,7 @@ class MainActivity : FragmentActivity() {
         val showTasks by vm.showTaskSwitcher.collectAsState()
         val showPwdModal by vm.showPasswordModal.collectAsState()
         val showVaultSetup by vm.showVaultSetupModal.collectAsState()
+        val showGuide by vm.showGuideModal.collectAsState()
         val showErrConsole by vm.showErrorConsole.collectAsState()
         val actionSheetId by vm.actionSheetItemId.collectAsState()
         val moveTargetId by vm.moveTargetItemId.collectAsState()
@@ -557,6 +558,7 @@ class MainActivity : FragmentActivity() {
                 exportData != null -> vm.exportModalData.value = null
                 showImport -> if (!isImporting) vm.showImportModal.value = false
                 vaultItem != null -> vm.dismissVaultPrompt()
+                showGuide -> vm.showGuideModal.value = false
                 showVaultSetup -> vm.showVaultSetupModal.value = false
                 showPwdModal -> vm.showPasswordModal.value = false
                 showSettings -> vm.showSettingsModal.value = false
@@ -799,6 +801,10 @@ class MainActivity : FragmentActivity() {
                     PasswordSetupModal(vm = vm, settings = settings, hasPassword = passwordHash.isNotBlank(), tokens = tokens) {
                         vm.showPasswordModal.value = false
                     }
+                }
+
+                if (showGuide) {
+                    GuideViewerModal(tokens = tokens) { vm.showGuideModal.value = false }
                 }
 
                 if (showVaultSetup) {

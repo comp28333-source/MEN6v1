@@ -140,6 +140,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
     val showTaskSwitcher = MutableStateFlow(false)
     val showPasswordModal = MutableStateFlow(false)
     val showVaultSetupModal = MutableStateFlow(false)
+    val showGuideModal = MutableStateFlow(false)
     val showErrorConsole = MutableStateFlow(false)
     val actionSheetItemId = MutableStateFlow<String?>(null)
     val moveTargetItemId = MutableStateFlow<String?>(null)
@@ -657,6 +658,7 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         when (item.type) {
             "category" -> enterCategory(item.id, originInRoot)
             "settings" -> requestVaultUnlock(item) { showSettingsModal.value = true }
+            "guide" -> showGuideModal.value = true
             "ram_boost" -> runRamOptimization(item.id)
             "drawer" -> requestVaultUnlock(item) {
                 if (_installedApps.value.isEmpty()) loadInstalledAppsAsync()

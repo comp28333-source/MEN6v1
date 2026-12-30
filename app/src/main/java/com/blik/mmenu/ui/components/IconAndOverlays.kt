@@ -277,6 +277,7 @@ private fun DefaultTileIcon(itemType: String, size: Dp, corner: Dp, tokens: NeuT
         "settings" -> Icons.Rounded.Settings
         "drawer" -> Icons.Rounded.Apps
         "python" -> Icons.Rounded.Terminal
+        "guide" -> Icons.Rounded.MenuBook
         else -> Icons.Rounded.GridView
     }
     Box(

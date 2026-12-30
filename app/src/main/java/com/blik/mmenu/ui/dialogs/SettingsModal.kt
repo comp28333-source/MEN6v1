@@ -36,6 +36,7 @@ import com.blik.mmenu.BuildConfig
 import com.blik.mmenu.model.MenuItem
 import com.blik.mmenu.model.MenuSettings
 import com.blik.mmenu.ui.components.NeuActionPill
+import com.blik.mmenu.ui.components.WatermarkBlik
 import com.blik.mmenu.ui.theme.NeuThemeTokens
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
@@ -301,6 +302,15 @@ fun SettingsModal(
             5 -> StatusBarSettingsTab(vm, settings, tokens)
             6 -> DockSettingsTab(vm, settings, tokens, onPickDrawerIconPhoto, onCropDrawerIcon)
             else -> ManageItemsTab(vm, tokens, allItems)
+        }
+        Box(modifier = Modifier.fillMaxWidth().height(1.dp).background(tokens.borderColor))
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            WatermarkBlik(tokens = tokens)
+            Text("blLauncher v${BuildConfig.VERSION_NAME}", color = tokens.textMuted, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
         }
     }
 }

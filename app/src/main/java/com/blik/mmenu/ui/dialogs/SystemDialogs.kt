@@ -1099,3 +1099,37 @@ private fun PinPadGrid(
         }
     }
 }
+
+
+@Composable
+fun GuideViewerModal(tokens: NeuThemeTokens, onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    val guideRaw = remember {
+        runCatching {
+            context.assets.open("bl_guide.txt").bufferedReader(Charsets.UTF_8).use { it.readText() }
+        }.getOrDefault("Инструкция не найдена")
+    }
+    var gQuery by remember { mutableStateOf("") }
+    val displayedGuide = remember(guideRaw, gQuery) {
+        val q = gQuery.trim().lowercase()
+        if (q.isEmpty()) guideRaw
+        else guideRaw.split("\n\n").filter { it.lowercase().contains(q) }.joinToString("\n\n")
+            .ifBlank { "По запросу «$gQuery» ничего не найдено" }
+    }
+    NeuModalDialog("📖 ИНСТРУКЦИЯ", tokens, wide = true, onDismiss = onDismiss) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            NeuInputField(gQuery, { gQuery = it }, "🔍 Поиск по инструкции...", tokens)
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .heightIn(min = 240.dp, max = 520.dp)
+                    .neuInset(tokens)
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp)
+            ) {
+                Text(displayedGuide, color = tokens.text, fontSize = 13.sp, lineHeight = 19.sp, fontFamily = tokens.fontFamily)
+            }
+        }
+    }
+}

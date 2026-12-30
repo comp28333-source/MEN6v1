@@ -454,10 +454,7 @@ fun DesktopScreen(
             }
 
             Box(modifier = Modifier.fillMaxWidth()) {
-                WatermarkBlik(
-                    tokens = tokens,
-                    modifier = Modifier.align(Alignment.BottomStart).padding(bottom = 4.dp)
-                )
+
                 if (settings.showDock) {
                     OsDockBar(
                         settings = settings,
