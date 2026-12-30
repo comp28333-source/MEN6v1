@@ -86,7 +86,7 @@ class MainActivity : FragmentActivity() {
             if (!pkg.isNullOrBlank() && !replacing) {
                 when (intent?.action) {
                     Intent.ACTION_PACKAGE_ADDED -> vm.onNewAppInstalled(pkg)
-                    Intent.ACTION_PACKAGE_REMOVED -> vm.onAppUninstalled(pkg)
+                    Intent.ACTION_PACKAGE_REMOVED, Intent.ACTION_PACKAGE_FULLY_REMOVED -> vm.onAppUninstalled(pkg)
                     else -> vm.loadInstalledAppsAsync()
                 }
             } else {
@@ -116,6 +116,7 @@ class MainActivity : FragmentActivity() {
         val pkgFilter = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED)
             addAction(Intent.ACTION_PACKAGE_CHANGED)
             addDataScheme("package")
         }
@@ -149,6 +150,7 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         vm.isWallpaperPaused.value = false
+        vm.syncRemovedApps()
         runCatching { appWidgetHost.startListening() }
     }
 

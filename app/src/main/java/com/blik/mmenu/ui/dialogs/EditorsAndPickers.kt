@@ -725,7 +725,7 @@ fun AppItemEditorDialog(
     onDismiss: () -> Unit
 ) {
     val existing = remember(editAppId, allItems) {
-        allItems.find { it.id == editAppId && (it.type == "app" || it.type == "drawer" || it.type == "settings" || it.type == "ram_boost") }
+        allItems.find { it.id == editAppId && (it.type == "app" || it.type == "drawer" || it.type == "settings" || it.type == "ram_boost" || it.type == "ram_boost") }
     } ?: return
 
     var title by remember(editAppId) { mutableStateOf(existing.title) }

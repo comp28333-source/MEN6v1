@@ -661,6 +661,10 @@ fun DesktopScreen(
                     showDesktopAddModal = false
                     vm.addSpecialShortcut("ram_boost", "ОЗУ ⚡", "", null)
                 }
+                NeuActionPill("⚡ Мини-виджет ОЗУ (Оптимизация)", tokens, modifier = Modifier.fillMaxWidth()) {
+                    showDesktopAddModal = false
+                    vm.addSpecialShortcut("ram_boost", "ОЗУ ⚡", "", null)
+                }
                 NeuActionPill("🖼 Android-виджет", tokens, modifier = Modifier.fillMaxWidth()) {
                     showDesktopAddModal = false
                     vm.loadInstalledWidgetsAsync()
@@ -709,6 +713,11 @@ fun DesktopScreen(
                     vm.editingCategoryId.value = null
                     vm.categoryEditorParentId.value = MenuViewModel.DOCK_PARENT_ID
                     vm.showCategoryEditor.value = true
+                }
+                NeuActionPill("⚡ Мини-виджет ОЗУ (Оптимизация)", tokens, modifier = Modifier.fillMaxWidth()) {
+                    dockAddSlotIdx = null
+                    vm.dockTargetSlot.value = slotIdx
+                    vm.addSpecialShortcut("ram_boost", "ОЗУ ⚡", "", MenuViewModel.DOCK_PARENT_ID)
                 }
                 NeuActionPill("⚡ Мини-виджет ОЗУ (Оптимизация)", tokens, modifier = Modifier.fillMaxWidth()) {
                     dockAddSlotIdx = null

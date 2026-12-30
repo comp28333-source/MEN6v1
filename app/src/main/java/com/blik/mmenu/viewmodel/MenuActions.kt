@@ -833,7 +833,7 @@ fun MenuViewModel.saveAndroidAppItem(
     locked: Boolean,
     keepAliveInBg: Boolean = false
 ) {
-    val existing = _items.value.find { it.id == itemId && (it.type == "app" || it.type == "drawer" || it.type == "settings" || it.type == "ram_boost") } ?: return
+    val existing = _items.value.find { it.id == itemId && (it.type == "app" || it.type == "drawer" || it.type == "settings" || it.type == "ram_boost" || it.type == "ram_boost") } ?: return
     if (locked && _vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) {
         showToast("Задайте отдельный пароль Сейфа")
         showVaultSetupModal.value = true
@@ -1068,6 +1068,7 @@ fun MenuViewModel.onNewAppInstalled(packageName: String) {
 }
 
 fun MenuViewModel.onAppUninstalled(packageName: String) {
+    com.blik.mmenu.util.AppLauncherUtils.evictAppIcon(packageName)
     loadInstalledAppsAsync()
     val toRemove = _items.value.filter { it.type == "app" && it.packageName == packageName }.map { it.id }.toSet()
     if (toRemove.isEmpty()) return
@@ -1389,4 +1390,28 @@ fun MenuViewModel.moveItemToDesktopPage(itemId: String, targetPage: Int) {
     }
     currentDesktopPage.value = safePage
     showToast("Перенесено на экран №${safePage + 1}")
+}
+
+
+fun MenuViewModel.uninstallAppCompletely(packageName: String) {
+    if (packageName.isBlank()) return
+    val ok = com.blik.mmenu.util.AppLauncherUtils.uninstallAndroidApp(getApplication(), packageName)
+    if (!ok) showToast("Не удалось запустить удаление")
+}
+
+fun MenuViewModel.syncRemovedApps() {
+    val ctx = getApplication<android.app.Application>()
+    val appItems = _items.value.filter { it.type == "app" && it.packageName.isNotBlank() }
+    if (appItems.isEmpty()) return
+    viewModelScope.launch(Dispatchers.IO) {
+        val pm = ctx.packageManager
+        val gonePkgs = appItems.map { it.packageName }.distinct().filter { pkg ->
+            runCatching { pm.getApplicationInfo(pkg, 0); false }.getOrDefault(true)
+        }
+        if (gonePkgs.isNotEmpty()) {
+            withContext(Dispatchers.Main) {
+                gonePkgs.forEach { onAppUninstalled(it) }
+            }
+        }
+    }
 }

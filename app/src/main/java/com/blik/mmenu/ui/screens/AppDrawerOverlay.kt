@@ -253,9 +253,17 @@ fun AppDrawerOverlay(
                     vm.addAndroidApps(listOf(app), targetParentId)
                     longPressedApp = null
                 }
-                NeuActionPill("ℹ О приложении (Android)", tokens, modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("ℹ О приложении (кэш / данные)", tokens, modifier = Modifier.fillMaxWidth()) {
                     longPressedApp = null
                     AppLauncherUtils.openAppInfo(context, app.packageName)
+                }
+                val isSysOnly = remember(app.packageName) { AppLauncherUtils.isSystemOnlyApp(context, app.packageName) }
+                if (!isSysOnly) {
+                    NeuActionPill("🗑 Удалить приложение полностью", tokens, isDanger = true, modifier = Modifier.fillMaxWidth()) {
+                        longPressedApp = null
+                        onDismiss()
+                        vm.uninstallAppCompletely(app.packageName)
+                    }
                 }
                 NeuActionPill("Отмена", tokens, modifier = Modifier.fillMaxWidth()) { longPressedApp = null }
             }

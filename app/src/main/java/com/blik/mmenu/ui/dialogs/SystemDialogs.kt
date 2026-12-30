@@ -284,7 +284,7 @@ fun ActionSheetModal(
                     onDismiss()
                     vm.editingWidgetId.value = item.id
                 }
-            } else if (isApp || item.type == "settings" || item.type == "drawer" || item.type == "ram_boost") {
+            } else if (isApp || item.type == "settings" || item.type == "drawer" || item.type == "ram_boost" || item.type == "ram_boost") {
                 SheetActionBtn("✎ Иконка, название и настройки", tokens) {
                     onDismiss()
                     vm.editingAppId.value = item.id
@@ -385,9 +385,30 @@ fun ActionSheetModal(
                 }
             }
 
-            SheetActionBtn("🗑 Удалить", tokens, danger = true) {
-                vm.deleteItemById(item.id)
-                onDismiss()
+            if (isApp && item.packageName.isNotBlank()) {
+                val ctxDel = LocalContext.current
+                val isSysOnly = remember(item.packageName) {
+                    com.blik.mmenu.util.AppLauncherUtils.isSystemOnlyApp(ctxDel, item.packageName)
+                }
+                SheetActionBtn("🙈 Убрать только ярлык с экрана", tokens) {
+                    vm.deleteItemById(item.id)
+                    onDismiss()
+                }
+                if (!isSysOnly) {
+                    SheetActionBtn("🗑 Удалить приложение полностью", tokens, danger = true) {
+                        onDismiss()
+                        vm.uninstallAppCompletely(item.packageName)
+                    }
+                }
+                SheetActionBtn("ℹ О приложении (кэш / данные / отключить)", tokens) {
+                    onDismiss()
+                    com.blik.mmenu.util.AppLauncherUtils.openAppInfo(ctxDel, item.packageName)
+                }
+            } else {
+                SheetActionBtn("🗑 Удалить", tokens, danger = true) {
+                    vm.deleteItemById(item.id)
+                    onDismiss()
+                }
             }
         }
     }

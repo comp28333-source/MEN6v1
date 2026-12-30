@@ -374,6 +374,29 @@ object AppLauncherUtils {
         }.getOrDefault(false)
     }
 
+    fun evictAppIcon(packageName: String) {
+        if (packageName.isNotBlank()) appIconCache.remove(packageName)
+    }
+
+    fun isSystemOnlyApp(context: Context, packageName: String): Boolean {
+        return runCatching {
+            val ai = context.packageManager.getApplicationInfo(packageName, 0)
+            val isSys = (ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+            val isUpdSys = (ai.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+            isSys && !isUpdSys
+        }.getOrDefault(false)
+    }
+
+    fun uninstallAndroidApp(context: Context, packageName: String): Boolean {
+        return runCatching {
+            val intent = Intent(Intent.ACTION_DELETE, Uri.parse("package:$packageName")).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
     fun openAppInfo(context: Context, packageName: String) {
         runCatching {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
