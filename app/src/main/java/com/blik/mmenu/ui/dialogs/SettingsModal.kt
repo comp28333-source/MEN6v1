@@ -23,9 +23,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -49,71 +51,72 @@ fun NeuModalDialog(
     wide: Boolean = false,
     content: @Composable ColumnScope.() -> Unit
 ) {
-    val curDensity = androidx.compose.ui.platform.LocalDensity.current
+    val curDensity = LocalDensity.current
     val sysFontScale = LocalContext.current.resources.configuration.fontScale
     val dlgDensity = remember(curDensity.density, sysFontScale, tokens.uiScale) {
-        androidx.compose.ui.unit.Density(curDensity.density, sysFontScale * tokens.uiScale)
+        Density(curDensity.density, sysFontScale * tokens.uiScale)
     }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides dlgDensity) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color(0x94080A0E))
-                .clickable(
-                    interactionSource = remember { MutableInteractionSource() },
-                    indication = null,
-                    onClick = onDismiss
-                )
-                .padding(horizontal = 14.dp, vertical = 22.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
+        CompositionLocalProvider(LocalDensity provides dlgDensity) {
+            Box(
                 modifier = Modifier
-                    .widthIn(max = if (wide) 640.dp else 480.dp)
-                    .fillMaxWidth()
-                    .heightIn(max = 760.dp)
-                    .neuRaised(tokens, cornerRadius = tokens.radiusDp * 1.4f)
+                    .fillMaxSize()
+                    .background(Color(0x94080A0E))
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = {}
+                        onClick = onDismiss
                     )
+                    .padding(horizontal = 14.dp, vertical = 22.dp),
+                contentAlignment = Alignment.Center
             ) {
-                Row(
+                Column(
                     modifier = Modifier
+                        .widthIn(max = if (wide) 640.dp else 480.dp)
                         .fillMaxWidth()
-                        .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .heightIn(max = 760.dp)
+                        .neuRaised(tokens, cornerRadius = tokens.radiusDp * 1.4f)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
                 ) {
-                    Text(
-                        text = title,
-                        color = tokens.text,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        fontFamily = tokens.fontFamily,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Box(
+                    Row(
                         modifier = Modifier
-                            .size(36.dp)
-                            .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.75f, depthScale = 0.7f)
-                            .clickable(onClick = onDismiss),
-                        contentAlignment = Alignment.Center
+                            .fillMaxWidth()
+                            .padding(start = 18.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Icon(Icons.Rounded.Close, "Закрыть", tint = tokens.text, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = title,
+                            color = tokens.text,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            fontFamily = tokens.fontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .neuRaised(tokens, cornerRadius = tokens.radiusDp * 0.75f, depthScale = 0.7f)
+                                .clickable(onClick = onDismiss),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(Icons.Rounded.Close, "Закрыть", tint = tokens.text, modifier = Modifier.size(18.dp))
+                        }
                     }
+                    content()
                 }
-                content()
             }
-        }
         }
     }
 }
@@ -125,9 +128,9 @@ fun NeuSectionLabel(text: String, tokens: NeuThemeTokens, trailing: String? = nu
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text, color = tokens.textMuted, fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.7.sp, fontFamily = tokens.fontFamily)
+        Text(text, color = tokens.textMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.6.sp, fontFamily = tokens.fontFamily)
         if (trailing != null) {
-            Text(trailing, color = tokens.accent, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
+            Text(trailing, color = tokens.accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
         }
     }
 }
@@ -199,7 +202,7 @@ fun NeuInputField(
 ) {
     Box(modifier = modifier.fillMaxWidth().neuInset(tokens).padding(horizontal = 12.dp, vertical = 10.dp)) {
         if (value.isEmpty()) {
-            Text(placeholder, color = tokens.textMuted.copy(alpha = 0.7f), fontSize = 14.sp, fontFamily = tokens.fontFamily)
+            Text(placeholder, color = tokens.textMuted.copy(alpha = 0.7f), fontSize = 13.sp, fontFamily = tokens.fontFamily)
         }
         BasicTextField(
             value = value,
@@ -234,7 +237,7 @@ fun NeuChoiceChip(
         Text(
             text = label,
             color = if (selected) tokens.accent else tokens.text,
-            fontSize = 14.sp,
+            fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = tokens.fontFamily,
             maxLines = 1,
@@ -317,7 +320,7 @@ private fun SettingsTabPill(label: String, active: Boolean, tokens: NeuThemeToke
             .padding(horizontal = 4.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(label, color = if (active) tokens.accentContrast else tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, color = if (active) tokens.accentContrast else tokens.text, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -332,6 +335,8 @@ internal fun SystemSettingsTab(
 ) {
     val context = LocalContext.current
     val isHome = remember(settings.systemLauncherEnabled) { SystemBarsUtils.isDefaultLauncher(context) }
+    val hasLauncherPwd by vm.passwordHash.collectAsState()
+    val hasVaultPwd by vm.vaultPasswordHash.collectAsState()
 
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
@@ -347,9 +352,7 @@ internal fun SystemSettingsTab(
             }
         }
 
-                NeuSectionLabel("ЗАЩИТА И ЛАУНЧЕР", tokens)
-        val hasLauncherPwd by vm.passwordHash.collectAsState()
-        val hasVaultPwd by vm.vaultPasswordHash.collectAsState()
+        NeuSectionLabel("ЗАЩИТА И ЛАУНЧЕР", tokens)
         NeuActionPill(
             text = if (hasLauncherPwd.isNotBlank()) "🔒 Защита лаунчера (вкл.) ✓" else "🔒 Защита лаунчера (вход в систему)",
             tokens = tokens,
@@ -372,7 +375,7 @@ internal fun SystemSettingsTab(
         ) { vm.openSystemLauncherSettings() }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuActionPill("⚙ Ярлык Настроек", tokens, modifier = Modifier.weight(1f)) {
+            NeuActionPill("⚙ Настройки", tokens, modifier = Modifier.weight(1f)) {
                 vm.addSpecialShortcut("settings", "НАСТРОЙКИ", "vec:sliders|${settings.accent}", null)
             }
             NeuActionPill("📱 Приложения", tokens, modifier = Modifier.weight(1f)) {
@@ -411,8 +414,8 @@ internal fun SystemSettingsTab(
         val wgtsCount = allItems.count { it.type == "widget" }
         val blocksCount = allItems.count { it.type == "block" }
         Row(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(horizontal = 12.dp, vertical = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("SQLite: $storageSizeLabel", color = tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-            Text("$catsCount пап. • $blocksCount бл. • $appsCount пр. • $wgtsCount видж.", color = tokens.textMuted, fontSize = 10.sp)
+            Text("SQLite: $storageSizeLabel", color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text("$catsCount пап. • $blocksCount бл. • $appsCount пр. • $wgtsCount видж.", color = tokens.textMuted, fontSize = 11.sp)
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
             NeuActionPill("Экспорт JSON", tokens, modifier = Modifier.weight(1f), onClick = onOpenExportFull)
@@ -421,7 +424,7 @@ internal fun SystemSettingsTab(
                 vm.updateSettings(true) { cur ->
                     MenuSettings(
                         pinnedIds = cur.pinnedIds, lockMode = cur.lockMode, autoLockMode = cur.autoLockMode,
-                        biometricEnabled = cur.biometricEnabled, flagSecure = cur.flagSecure, systemLauncherEnabled = cur.systemLauncherEnabled
+                        biometricEnabled = cur.biometricEnabled, flagSecure = false, systemLauncherEnabled = cur.systemLauncherEnabled
                     )
                 }
                 vm.showToast("Оформление сброшено")
@@ -437,6 +440,9 @@ internal fun DesktopGridSettingsTab(
     tokens: NeuThemeTokens,
     activeCat: MenuItem?
 ) {
+    val curPage by vm.currentDesktopPage.collectAsState()
+    val safeCurPage = curPage.coerceIn(0, (settings.desktopPageCount - 1).coerceAtLeast(0))
+
     Column(
         modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -447,7 +453,7 @@ internal fun DesktopGridSettingsTab(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Папка: ${activeCat.title}", color = tokens.text, fontSize = 14.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                Text("Папка: ${activeCat.title}", color = tokens.text, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 NeuActionPill("✎ Настроить вид", tokens) {
                     vm.editingCategoryId.value = activeCat.id
                     vm.categoryEditorParentId.value = activeCat.parentId
@@ -457,11 +463,20 @@ internal fun DesktopGridSettingsTab(
         }
 
         NeuSectionLabel("ЭКРАНЫ РАБОЧЕГО СТОЛА (ОСНОВНОЙ: №${settings.homePageIndex + 1})", tokens, "${settings.desktopPageCount} шт.")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuActionPill("➕ Добавить экран", tokens, modifier = Modifier.weight(1f)) { vm.addDesktopPage() }
-            if (settings.desktopPageCount > 1) {
-                NeuActionPill("🏠 Текущий основным", tokens, modifier = Modifier.weight(1f)) {
-                    vm.setHomeDesktopPage(vm.currentDesktopPage.value)
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            NeuActionPill("➕ Экран слева", tokens, modifier = Modifier.weight(1f)) { vm.insertDesktopPageAt(0) }
+            NeuActionPill("➕ Экран справа", tokens, modifier = Modifier.weight(1f)) { vm.insertDesktopPageAt(settings.desktopPageCount) }
+        }
+        if (settings.desktopPageCount > 1) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuActionPill("🏠 Экран №${safeCurPage + 1} основным", tokens, modifier = Modifier.weight(1f)) {
+                    vm.setHomeDesktopPage(safeCurPage)
+                }
+                if (safeCurPage > 0) {
+                    NeuActionPill("◀", tokens) { vm.swapDesktopPages(safeCurPage, safeCurPage - 1) }
+                }
+                if (safeCurPage < settings.desktopPageCount - 1) {
+                    NeuActionPill("▶", tokens) { vm.swapDesktopPages(safeCurPage, safeCurPage + 1) }
                 }
             }
         }
