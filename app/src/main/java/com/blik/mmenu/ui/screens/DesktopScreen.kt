@@ -606,7 +606,7 @@ fun DesktopScreen(
                                 scope.launch { pagerState.animateScrollToPage(i) }
                                 showPageManagerModal = false
                             }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
@@ -619,9 +619,15 @@ fun DesktopScreen(
                             )
                             Text("Элементов: $countOnPage", color = tokens.textMuted, fontSize = 11.sp)
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                            if (i > 0) {
+                                NeuActionPill("◀", tokens) { vm.swapDesktopPages(i, i - 1) }
+                            }
+                            if (i < pageCount - 1) {
+                                NeuActionPill("▶", tokens) { vm.swapDesktopPages(i, i + 1) }
+                            }
                             if (!isHome) {
-                                NeuActionPill("🏠 Основным", tokens) { vm.setHomeDesktopPage(i) }
+                                NeuActionPill("🏠", tokens) { vm.setHomeDesktopPage(i) }
                             }
                             if (pageCount > 1) {
                                 NeuActionPill("✕", tokens, isDanger = true) { vm.removeDesktopPage(i) }
@@ -629,8 +635,13 @@ fun DesktopScreen(
                         }
                     }
                 }
-                NeuActionPill("➕ Добавить новый экран", tokens, isPrimary = true, modifier = Modifier.fillMaxWidth()) {
-                    vm.addDesktopPage()
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    NeuActionPill("➕ Экран слева", tokens, modifier = Modifier.weight(1f)) {
+                        vm.insertDesktopPageAt(0)
+                    }
+                    NeuActionPill("➕ Экран справа", tokens, isPrimary = true, modifier = Modifier.weight(1f)) {
+                        vm.insertDesktopPageAt(pageCount)
+                    }
                 }
             }
         }

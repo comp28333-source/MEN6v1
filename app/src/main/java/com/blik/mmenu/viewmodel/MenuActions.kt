@@ -1415,3 +1415,58 @@ fun MenuViewModel.syncRemovedApps() {
         }
     }
 }
+
+fun MenuViewModel.insertDesktopPageAt(insertIdx: Int) {
+    val curCount = _settings.value.desktopPageCount.coerceIn(1, 20)
+    if (curCount >= 20) { showToast("Максимум 20 экранов"); return }
+    val safeIdx = insertIdx.coerceIn(0, curCount)
+    val shifted = mutableListOf<MenuItem>()
+    _items.value = _items.value.map { it ->
+        if (it.parentId == null && it.page >= safeIdx) {
+            val m = it.copy(page = it.page + 1)
+            shifted.add(m)
+            m
+        } else it
+    }
+    if (shifted.isNotEmpty()) {
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(shifted) }
+    }
+    val oldHome = _settings.value.homePageIndex
+    val newHome = if (oldHome >= safeIdx) oldHome + 1 else oldHome
+    updateSettings(true) { it.copy(desktopPageCount = curCount + 1, homePageIndex = newHome) }
+    currentDesktopPage.value = safeIdx
+    showToast("Добавлен экран №${safeIdx + 1}")
+}
+
+fun MenuViewModel.swapDesktopPages(idxA: Int, idxB: Int) {
+    val curCount = _settings.value.desktopPageCount.coerceIn(1, 20)
+    if (idxA !in 0 until curCount || idxB !in 0 until curCount || idxA == idxB) return
+    val changed = mutableListOf<MenuItem>()
+    _items.value = _items.value.map { it ->
+        if (it.parentId == null) {
+            val np = when (it.page) {
+                idxA -> idxB
+                idxB -> idxA
+                else -> it.page
+            }
+            if (np != it.page) {
+                val m = it.copy(page = np)
+                changed.add(m)
+                m
+            } else it
+        } else it
+    }
+    if (changed.isNotEmpty()) {
+        viewModelScope.launch(Dispatchers.IO) { db.upsertItemsBatch(changed) }
+    }
+    val oldHome = _settings.value.homePageIndex
+    val newHome = when (oldHome) {
+        idxA -> idxB
+        idxB -> idxA
+        else -> oldHome
+    }
+    updateSettings(true) { it.copy(homePageIndex = newHome) }
+    if (currentDesktopPage.value == idxA) currentDesktopPage.value = idxB
+    else if (currentDesktopPage.value == idxB) currentDesktopPage.value = idxA
+    showToast("Экраны переставлены")
+}
