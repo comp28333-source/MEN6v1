@@ -35,6 +35,16 @@ data class MenuSettings(
     val statusBarShowClock: Boolean = true,
     val statusBarShowSeconds: Boolean = false,
     val statusBarShowDate: Boolean = true,
+    val statusBarDateFormat: String = "dd/MM/yy",
+    val statusBarIconSize: Int = 14,
+    val statusBarIconSpacing: Int = 6,
+    val statusBarIconStyle: String = "rounded", // "rounded" | "sharp" | "minimal"
+    val statusBarCustomColors: Boolean = false,
+    val statusBarTextColorHex: String = "#EEF2F7",
+    val statusBarIconColorHex: String = "#EEF2F7",
+    val statusBarActiveColorHex: String = "#7BD88F",
+    val statusBarBoltColorHex: String = "#FACC15",
+    val statusBarSpeedColorHex: String = "#007AFF",
     val statusBarShowNet: Boolean = true,
     val statusBarShowWifi: Boolean = true,
     val statusBarShowBt: Boolean = true,
@@ -126,6 +136,13 @@ data class MenuSettings(
     // Рабочий стол и папки
     val menuStyle: String = "free",
     val categoryStyle: String = "icons",
+    val categoryIconSize: Int = 58,
+    val categoryFontSize: Int = 12,
+    val categoryIconGapX: Int = 10,
+    val categoryIconGapY: Int = 14,
+    val categoryShowIconsInList: Boolean = true,
+    val categoryTheme: String = "inherit",
+    val categoryAccent: String = "",
     val snapToGrid: Boolean = true,
     val desktopPageCount: Int = 2,
     val homePageIndex: Int = 0,
@@ -277,7 +294,8 @@ data class EffectiveSettings(
     val iconCols: String,
     val iconGapX: Int,
     val iconGapY: Int,
-    val showIconsInList: Boolean
+    val showIconsInList: Boolean,
+    val fontSizeSp: Int = 12
 )
 
 @Immutable

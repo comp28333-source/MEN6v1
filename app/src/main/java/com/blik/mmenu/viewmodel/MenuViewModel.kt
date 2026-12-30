@@ -312,29 +312,33 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
                 iconCols = base.iconCols,
                 iconGapX = base.iconGapX,
                 iconGapY = base.iconGapY,
-                showIconsInList = base.showIconsInList
+                showIconsInList = base.showIconsInList,
+                fontSizeSp = base.desktopFontSize
             )
         }
         val cs = cat.catSettings
-        val resolvedTheme = if (cs != null && cs.theme != "inherit" && AppPresets.THEMES.containsKey(cs.theme)) cs.theme else base.theme
-        val resolvedAccent = if (cs != null && cs.accent.matches(Regex("^#[0-9a-fA-F]{6}$"))) cs.accent else base.accent
-        val resolvedStyle = if (cs != null && cs.style != "inherit") cs.style else base.categoryStyle.ifBlank { "free" }
-        val resolvedCols = if (cs != null && cs.iconCols != "inherit") cs.iconCols else base.iconCols
+        val catDefaultTheme = if (base.categoryTheme != "inherit" && (base.categoryTheme == "imported" || AppPresets.THEMES.containsKey(base.categoryTheme))) base.categoryTheme else base.theme
+        val resolvedTheme = if (cs != null && cs.theme != "inherit" && (cs.theme == "imported" || AppPresets.THEMES.containsKey(cs.theme))) cs.theme else catDefaultTheme
+        val catDefaultAccent = if (base.categoryAccent.matches(Regex("^#[0-9a-fA-F]{6}$"))) base.categoryAccent else base.accent
+        val resolvedAccent = if (cs != null && cs.accent.matches(Regex("^#[0-9a-fA-F]{6}$"))) cs.accent else catDefaultAccent
+        val resolvedStyle = if (cs != null && cs.style != "inherit") cs.style else base.categoryStyle.ifBlank { "icons" }
+        val resolvedCols = if (cs != null && cs.iconCols != "inherit") cs.iconCols else base.folderCols.toString()
         val resolvedShowIcons = when (cs?.showIconsInList) {
             "yes" -> true
             "no" -> false
-            else -> base.showIconsInList
+            else -> base.categoryShowIconsInList
         }
         return EffectiveSettings(
             base = base,
             theme = resolvedTheme,
             accent = resolvedAccent,
             activeStyle = resolvedStyle,
-            iconSize = cs?.iconSize ?: base.iconSize,
+            iconSize = cs?.iconSize ?: base.categoryIconSize,
             iconCols = resolvedCols,
-            iconGapX = cs?.iconGapX ?: base.iconGapX,
-            iconGapY = cs?.iconGapY ?: base.iconGapY,
-            showIconsInList = resolvedShowIcons
+            iconGapX = cs?.iconGapX ?: base.categoryIconGapX,
+            iconGapY = cs?.iconGapY ?: base.categoryIconGapY,
+            showIconsInList = resolvedShowIcons,
+            fontSizeSp = base.categoryFontSize
         )
     }
 
@@ -621,11 +625,39 @@ class MenuViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+
+    val ramPulseNonce = MutableStateFlow(0)
+
+    fun runRamOptimization(triggerItemId: String? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) {
+                spareWebView?.destroy()
+                spareWebView = null
+                webViewPool.forEach { (id, wv) ->
+                    val keepAlive = _items.value.find { it.id == id }?.keepAliveInBg == true
+                    if (!keepAlive && (!_isWorkspaceOpen.value || _activeWindowId.value != id)) {
+                        wv.freeMemory()
+                        wv.clearCache(false)
+                    }
+                }
+            }
+            val (freedMb, availMb, usedPct) = com.blik.mmenu.util.DeviceStatsUtils.optimizeDeviceMemory(getApplication())
+            val availLabel = if (availMb >= 1024) String.format("%.1f ГБ", availMb / 1024.0) else "$availMb МБ"
+            withContext(Dispatchers.Main) {
+                ramPulseNonce.value += 1
+                com.blik.mmenu.util.DeviceStatsUtils.vibrate(getApplication(), 25)
+                val freedTxt = if (freedMb > 0) "Освобождено +$freedMb МБ • " else ""
+                showToast("⚡ Оптимизировано! ${freedTxt}Свободно: $availLabel (занято $usedPct%)")
+            }
+        }
+    }
+
     fun openItem(itemId: String, originInRoot: Offset? = null) {
         val item = _items.value.find { it.id == itemId } ?: return
         when (item.type) {
             "category" -> enterCategory(item.id, originInRoot)
             "settings" -> requestVaultUnlock(item) { showSettingsModal.value = true }
+            "ram_boost" -> runRamOptimization(item.id)
             "drawer" -> requestVaultUnlock(item) {
                 if (_installedApps.value.isEmpty()) loadInstalledAppsAsync()
                 showAppDrawer.value = true

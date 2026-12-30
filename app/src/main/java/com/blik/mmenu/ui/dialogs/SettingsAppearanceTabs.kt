@@ -461,6 +461,84 @@ internal fun StatusBarSettingsTab(vm: MenuViewModel, settings: MenuSettings, tok
             NeuCheckRow("Размер базы данных", settings.statusBarShowStorage, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowStorage = v) } }
             NeuCheckRow("Счётчик открытых окон ⧉", settings.statusBarShowTasks, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarShowTasks = v) } }
         }
+
+        NeuSectionLabel("ФОРМАТ ДАТЫ В СТАТУС-БАРЕ", tokens)
+        val dateFormats = listOf(
+            "dd/MM/yy" to "30/12/26",
+            "dd.MM.yy" to "30.12.26",
+            "dd.MM.yyyy" to "30.12.2026",
+            "dd.MM" to "30.12",
+            "EE, dd.MM" to "ср, 30.12",
+            "yyyy-MM-dd" to "2026-12-30"
+        )
+        dateFormats.chunked(3).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                row.forEach { (fmt, sample) ->
+                    NeuChoiceChip(sample, settings.statusBarDateFormat == fmt, tokens, Modifier.weight(1f)) {
+                        vm.updateSettings(true) { it.copy(statusBarDateFormat = fmt) }
+                    }
+                }
+            }
+        }
+
+        NeuSectionLabel("ИКОНКИ И ЦВЕТА СТАТУС-БАРА", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("Округлые", settings.statusBarIconStyle == "rounded", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarIconStyle = "rounded") } }
+                NeuChoiceChip("Чёткие", settings.statusBarIconStyle == "sharp", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarIconStyle = "sharp") } }
+                NeuChoiceChip("Текст/Симв.", settings.statusBarIconStyle == "minimal", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(statusBarIconStyle = "minimal") } }
+            }
+            NeuSliderRow("РАЗМЕР ИКОНОК СТАТУС-БАРА", settings.statusBarIconSize.toFloat(), 10f..24f, "DP", tokens) { v -> vm.updateSettings { it.copy(statusBarIconSize = v.roundToInt()) } }
+            NeuSliderRow("РАССТОЯНИЕ МЕЖДУ ИКОНКАМИ", settings.statusBarIconSpacing.toFloat(), 2f..16f, "DP", tokens) { v -> vm.updateSettings { it.copy(statusBarIconSpacing = v.roundToInt()) } }
+            NeuCheckRow("СВОИ ЦВЕТА ТЕКСТА И ИКОНОК", settings.statusBarCustomColors, tokens) { v -> vm.updateSettings(true) { it.copy(statusBarCustomColors = v) } }
+            if (settings.statusBarCustomColors) {
+                val sbSwatches = remember { listOf("#FFFFFF", "#EEF2F7", "#111827", "#007AFF", "#10B981", "#FACC15", "#F43F5E", "#38BDF8") }
+                var tHex by remember(settings.statusBarTextColorHex) { mutableStateOf(settings.statusBarTextColorHex) }
+                var iHex by remember(settings.statusBarIconColorHex) { mutableStateOf(settings.statusBarIconColorHex) }
+                var aHex by remember(settings.statusBarActiveColorHex) { mutableStateOf(settings.statusBarActiveColorHex) }
+                var bHex by remember(settings.statusBarBoltColorHex) { mutableStateOf(settings.statusBarBoltColorHex) }
+
+                NeuSectionLabel("Цвет текста (Часы/Дата/Заряд)", tokens, tHex)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sbSwatches.forEach { hex ->
+                        Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(parseHexColor(hex)).border(1.dp, Color.Gray, CircleShape).clickable {
+                            tHex = hex; vm.updateSettings(true) { it.copy(statusBarTextColorHex = hex) }
+                        })
+                    }
+                }
+                NeuInputField(tHex, { v -> tHex = v; if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(statusBarTextColorHex = v) } }, "#EEF2F7", tokens)
+
+                NeuSectionLabel("Цвет неактивных иконок", tokens, iHex)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sbSwatches.forEach { hex ->
+                        Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(parseHexColor(hex)).border(1.dp, Color.Gray, CircleShape).clickable {
+                            iHex = hex; vm.updateSettings(true) { it.copy(statusBarIconColorHex = hex) }
+                        })
+                    }
+                }
+                NeuInputField(iHex, { v -> iHex = v; if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(statusBarIconColorHex = v) } }, "#EEF2F7", tokens)
+
+                NeuSectionLabel("Цвет активных (Wi-Fi/Сеть/BT/Заряд)", tokens, aHex)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sbSwatches.forEach { hex ->
+                        Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(parseHexColor(hex)).border(1.dp, Color.Gray, CircleShape).clickable {
+                            aHex = hex; vm.updateSettings(true) { it.copy(statusBarActiveColorHex = hex) }
+                        })
+                    }
+                }
+                NeuInputField(aHex, { v -> aHex = v; if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(statusBarActiveColorHex = v) } }, "#7BD88F", tokens)
+
+                NeuSectionLabel("Цвет молнии ⚡ и скорости сети", tokens, bHex)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    sbSwatches.forEach { hex ->
+                        Box(modifier = Modifier.size(22.dp).clip(CircleShape).background(parseHexColor(hex)).border(1.dp, Color.Gray, CircleShape).clickable {
+                            bHex = hex; vm.updateSettings(true) { it.copy(statusBarBoltColorHex = hex, statusBarSpeedColorHex = hex) }
+                        })
+                    }
+                }
+                NeuInputField(bHex, { v -> bHex = v; if (v.matches(Regex("^#[0-9a-fA-F]{6}$"))) vm.updateSettings(true) { it.copy(statusBarBoltColorHex = v, statusBarSpeedColorHex = v) } }, "#FACC15", tokens)
+            }
+        }
     }
 }
 

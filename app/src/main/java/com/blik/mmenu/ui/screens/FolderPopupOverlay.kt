@@ -41,6 +41,7 @@ import com.blik.mmenu.model.MenuSettings
 import com.blik.mmenu.ui.components.NeuActionPill
 import com.blik.mmenu.ui.components.NeuCircleIconButton
 import com.blik.mmenu.ui.theme.NeuThemeTokens
+import com.blik.mmenu.ui.theme.resolveThemeTokens
 import com.blik.mmenu.ui.theme.neuInset
 import com.blik.mmenu.ui.theme.neuRaised
 import com.blik.mmenu.util.DeviceStatsUtils
@@ -120,8 +121,15 @@ fun FolderPopupOverlay(
     val desiredContentW = if (isListMode) 280.dp else (tileW * cols + gapX * (cols - 1) + 28.dp).coerceAtLeast(200.dp)
     val desiredContentH = if (isListMode) (56.dp * rowsCount + 66.dp) else (tileH * rowsCount + gapY * (rowsCount - 1) + 74.dp)
 
+    val importedPacks by vm.importedThemes.collectAsState()
+    val folderTokens = remember(eff, tokens, importedPacks) {
+        val activePack = if (eff.theme == "imported" && settings.activeCustomThemeId.isNotBlank()) {
+            importedPacks.find { it.id == settings.activeCustomThemeId }
+        } else null
+        resolveThemeTokens(eff, activePack).copy(desktopFontSp = eff.fontSizeSp.toFloat())
+    }
     val folderSurfAlpha = settings.folderOpacity.coerceIn(0, 100) / 100f
-    val folderSurf = tokens.surface.copy(alpha = folderSurfAlpha)
+    val folderSurf = folderTokens.surface.copy(alpha = folderSurfAlpha)
 
     BoxWithConstraints(
         modifier = Modifier
@@ -178,7 +186,7 @@ fun FolderPopupOverlay(
                     scaleY = scaleVal
                     alpha = p.coerceIn(0f, 1f)
                 }
-                .neuRaised(tokens, cornerRadius = tokens.radiusDp * 1.5f, depthScale = 0.9f, surfaceColor = folderSurf)
+                .neuRaised(folderTokens, cornerRadius = folderTokens.radiusDp * 1.5f, depthScale = 0.9f, surfaceColor = folderSurf)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null,
@@ -336,7 +344,7 @@ fun FolderPopupOverlay(
                                                 if (eb != item.badge) item.copy(badge = eb) else item
                                             },
                                             iconSize = eff.iconSize.dp,
-                                            tokens = tokens,
+                                            tokens = folderTokens,
                                             isRunning = openWindowIds.contains(item.id),
                                             isLocked = vm.isItemLocked(item),
                                             isDropTarget = false

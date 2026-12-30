@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.*
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -209,6 +210,61 @@ fun MenuItemIconBox(
 
 @Composable
 private fun DefaultTileIcon(itemType: String, size: Dp, corner: Dp, tokens: NeuThemeTokens, bareIcon: Boolean = false) {
+    if (itemType == "ram_boost") {
+        val ctx = LocalContext.current
+        var usedPct by remember { mutableIntStateOf(0) }
+        var availMb by remember { mutableIntStateOf(0) }
+        LaunchedEffect(Unit) {
+            while (true) {
+                val (av, _, pct) = withContext(Dispatchers.IO) { DeviceStatsUtils.getRamUsageSummary(ctx) }
+                availMb = av
+                usedPct = pct
+                delay(4000L)
+            }
+        }
+        val ringColor = when {
+            usedPct >= 82 -> tokens.danger
+            usedPct >= 65 -> tokens.warning
+            else -> tokens.success
+        }
+        Box(
+            modifier = if (bareIcon) Modifier.fillMaxSize() else Modifier
+                .fillMaxSize()
+                .neuRaised(tokens, cornerRadius = corner, depthScale = 0.65f),
+            contentAlignment = Alignment.Center
+        ) {
+            Canvas(modifier = Modifier.size(size * 0.86f)) {
+                val strokeW = (size.toPx() * 0.09f).coerceAtLeast(3f)
+                drawArc(
+                    color = tokens.textMuted.copy(alpha = 0.25f),
+                    startAngle = 0f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeW)
+                )
+                drawArc(
+                    color = ringColor,
+                    startAngle = -90f,
+                    sweepAngle = (usedPct / 100f) * 360f,
+                    useCenter = false,
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = strokeW, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+                )
+            }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Text(
+                    text = "${usedPct}%",
+                    color = tokens.text,
+                    fontSize = (size.value * 0.24f).coerceIn(9f, 16f).sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "⚡",
+                    fontSize = (size.value * 0.16f).coerceIn(7f, 11f).sp
+                )
+            }
+        }
+        return
+    }
     val isFlat = tokens.renderStyle == "flat"
     val bgBrush = if (isFlat) Brush.linearGradient(listOf(tokens.surface, tokens.surface))
     else Brush.linearGradient(
@@ -311,14 +367,18 @@ fun OsStatusBar(
 ) {
     val context = LocalContext.current
     var clockText by remember { mutableStateOf("12:00") }
-    var dateText by remember { mutableStateOf("--.--") }
+    var dateText by remember { mutableStateOf("--/--/--") }
     var live by remember { mutableStateOf(SystemLiveStatus()) }
     var rxSpeed by remember { mutableLongStateOf(0L) }
     var txSpeed by remember { mutableLongStateOf(0L) }
 
-    LaunchedEffect(settings.statusBarShowSeconds) {
+    LaunchedEffect(settings.statusBarShowSeconds, settings.statusBarDateFormat) {
         val timeFmt = SimpleDateFormat(if (settings.statusBarShowSeconds) "HH:mm:ss" else "HH:mm", Locale.getDefault())
-        val dateFmt = SimpleDateFormat("dd.MM", Locale.getDefault())
+        val safeDatePattern = when (settings.statusBarDateFormat) {
+            "dd.MM.yy", "dd.MM.yyyy", "dd.MM", "MM/dd/yy", "yyyy-MM-dd", "EE, dd.MM" -> settings.statusBarDateFormat
+            else -> "dd/MM/yy"
+        }
+        val dateFmt = SimpleDateFormat(safeDatePattern, Locale.getDefault())
         var prevRx = TrafficStats.getTotalRxBytes().coerceAtLeast(0L)
         var prevTx = TrafficStats.getTotalTxBytes().coerceAtLeast(0L)
         var prevTime = System.currentTimeMillis()
@@ -343,7 +403,6 @@ fun OsStatusBar(
         }
     }
 
-    // Мигающая молния при зарядке аккумулятора
     val infiniteTransition = rememberInfiniteTransition(label = "charging")
     val boltAlpha by infiniteTransition.animateFloat(
         initialValue = 1f,
@@ -358,11 +417,21 @@ fun OsStatusBar(
     val barAlpha = if (settings.statusBarStyle == "transparent") 0f else (settings.statusBarOpacity.coerceIn(0, 100) / 100f)
     val corner = if (settings.statusBarStyle == "bar") tokens.radiusDp * 0.7f else 999.dp
     val fs = (settings.statusBarFontSize.coerceIn(8, 18) / tokens.uiScale)
-    val iconSz = (fs + 3).dp
+    val iconSz = settings.statusBarIconSize.coerceIn(10, 24).dp
+    val iconGap = settings.statusBarIconSpacing.coerceIn(2, 16).dp
     val surfColor = tokens.surface.copy(alpha = barAlpha)
     val barMinH = settings.statusBarHeightDp.coerceIn(22, 56).dp
-
     val sbFullyTransparent = settings.statusBarStyle == "transparent" || settings.statusBarOpacity <= 0
+
+    val sbTextCol = if (settings.statusBarCustomColors) parseHexColor(settings.statusBarTextColorHex, tokens.text) else tokens.text
+    val sbMutedCol = if (settings.statusBarCustomColors) sbTextCol.copy(alpha = 0.75f) else tokens.textMuted
+    val sbIconCol = if (settings.statusBarCustomColors) parseHexColor(settings.statusBarIconColorHex, tokens.textMuted) else tokens.textMuted
+    val sbActiveCol = if (settings.statusBarCustomColors) parseHexColor(settings.statusBarActiveColorHex, tokens.success) else tokens.success
+    val sbBoltCol = if (settings.statusBarCustomColors) parseHexColor(settings.statusBarBoltColorHex, Color(0xFFFACC15)) else Color(0xFFFACC15)
+    val sbSpeedCol = if (settings.statusBarCustomColors) parseHexColor(settings.statusBarSpeedColorHex, tokens.accent) else tokens.accent
+    val useSharp = settings.statusBarIconStyle == "sharp"
+    val useMinimal = settings.statusBarIconStyle == "minimal"
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -376,18 +445,17 @@ fun OsStatusBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        // Левая часть: Время, Дата, Сеть/Скорость
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconGap)) {
             if (settings.statusBarShowClock) {
-                Text(clockText, color = tokens.text, fontSize = fs.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
+                Text(clockText, color = sbTextCol, fontSize = fs.sp, fontWeight = FontWeight.Bold, fontFamily = tokens.fontFamily)
             }
             if (settings.statusBarShowDate) {
-                Text(dateText, color = tokens.textMuted, fontSize = (fs - 1).coerceAtLeast(9f).sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
+                Text(dateText, color = sbMutedCol, fontSize = (fs - 1).coerceAtLeast(8f).sp, fontWeight = FontWeight.SemiBold, fontFamily = tokens.fontFamily)
             }
             if (settings.statusBarShowSpeed) {
                 Text(
                     text = "↓${DeviceStatsUtils.formatNetSpeed(rxSpeed)} ↑${DeviceStatsUtils.formatNetSpeed(txSpeed)}",
-                    color = if (live.isOnline) tokens.accent else tokens.textMuted,
+                    color = if (live.isOnline) sbSpeedCol else sbMutedCol,
                     fontSize = (fs - 2).coerceAtLeast(8f).sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1
@@ -395,77 +463,103 @@ fun OsStatusBar(
             }
             if (settings.statusBarShowRam && live.freeRamMb > 0) {
                 val ramLabel = if (live.freeRamMb >= 1024) String.format("%.1fG", live.freeRamMb / 1024.0) else "${live.freeRamMb}M"
-                Text("RAM:$ramLabel", color = tokens.textMuted, fontSize = (fs - 2).coerceAtLeast(8f).sp)
+                Text("RAM:$ramLabel", color = sbMutedCol, fontSize = (fs - 2).coerceAtLeast(8f).sp)
             }
         }
 
-        // Правая часть: Режим звука, BT, Wi-Fi, Мобильная сеть/Авиа, Окна, Аккумулятор + мигающая молния
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(iconGap)) {
             if (settings.statusBarShowTasks && openWindowCount > 0) {
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(tokens.accent.copy(alpha = 0.2f))
+                        .background(sbActiveCol.copy(alpha = 0.2f))
                         .border(1.dp, tokens.borderColor, RoundedCornerShape(999.dp))
                         .clickable(onClick = onTasksClick)
                         .padding(horizontal = 6.dp, vertical = 1.dp)
                 ) {
-                    Text("⧉$openWindowCount", color = tokens.accent, fontSize = (fs - 1).coerceAtLeast(9f).sp, fontWeight = FontWeight.Bold)
+                    Text("⧉$openWindowCount", color = sbActiveCol, fontSize = (fs - 1).coerceAtLeast(8f).sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (settings.statusBarShowRinger) {
-                val rIcon = when (live.ringerMode) {
-                    AudioManager.RINGER_MODE_SILENT -> Icons.Rounded.NotificationsOff
-                    AudioManager.RINGER_MODE_VIBRATE -> Icons.Rounded.Vibration
-                    else -> Icons.Rounded.NotificationsActive
+                if (useMinimal) {
+                    val lbl = when (live.ringerMode) {
+                        AudioManager.RINGER_MODE_SILENT -> "🔇"
+                        AudioManager.RINGER_MODE_VIBRATE -> "📳"
+                        else -> "🔔"
+                    }
+                    Text(lbl, fontSize = (fs - 1).coerceAtLeast(8f).sp, modifier = Modifier.clickable { HardwareBridgeUtils.openSystemPanel(context, "sound") })
+                } else {
+                    val rIcon = when (live.ringerMode) {
+                        AudioManager.RINGER_MODE_SILENT -> if (useSharp) Icons.Outlined.NotificationsOff else Icons.Rounded.NotificationsOff
+                        AudioManager.RINGER_MODE_VIBRATE -> if (useSharp) Icons.Outlined.Vibration else Icons.Rounded.Vibration
+                        else -> if (useSharp) Icons.Outlined.NotificationsActive else Icons.Rounded.NotificationsActive
+                    }
+                    Icon(
+                        imageVector = rIcon,
+                        contentDescription = "Режим звука",
+                        tint = if (live.ringerMode == AudioManager.RINGER_MODE_NORMAL) sbIconCol else tokens.warning,
+                        modifier = Modifier.size(iconSz).clickable { HardwareBridgeUtils.openSystemPanel(context, "sound") }
+                    )
                 }
-                Icon(
-                    imageVector = rIcon,
-                    contentDescription = "Режим звука",
-                    tint = if (live.ringerMode == AudioManager.RINGER_MODE_NORMAL) tokens.textMuted else tokens.warning,
-                    modifier = Modifier.size(iconSz).clickable { HardwareBridgeUtils.openSystemPanel(context, "sound") }
-                )
             }
             if (settings.statusBarShowBt) {
-                Icon(
-                    imageVector = Icons.Rounded.Bluetooth,
-                    contentDescription = "Bluetooth",
-                    tint = if (live.isBluetoothOn) tokens.accent else tokens.textMuted.copy(alpha = 0.35f),
-                    modifier = Modifier.size(iconSz).clickable { HardwareBridgeUtils.openSystemPanel(context, "bluetooth") }
-                )
+                if (useMinimal) {
+                    Text("BT", color = if (live.isBluetoothOn) sbActiveCol else sbIconCol.copy(alpha = 0.35f), fontSize = (fs - 2).coerceAtLeast(8f).sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { HardwareBridgeUtils.openSystemPanel(context, "bluetooth") })
+                } else {
+                    Icon(
+                        imageVector = if (useSharp) Icons.Outlined.Bluetooth else Icons.Rounded.Bluetooth,
+                        contentDescription = "Bluetooth",
+                        tint = if (live.isBluetoothOn) sbActiveCol else sbIconCol.copy(alpha = 0.35f),
+                        modifier = Modifier.size(iconSz).clickable { HardwareBridgeUtils.openSystemPanel(context, "bluetooth") }
+                    )
+                }
             }
             if (settings.statusBarShowWifi) {
-                Icon(
-                    imageVector = if (live.isWifi) Icons.Rounded.Wifi else Icons.Rounded.WifiOff,
-                    contentDescription = "Wi-Fi",
-                    tint = if (live.isWifi) tokens.success else tokens.textMuted.copy(alpha = 0.38f),
-                    modifier = Modifier.size(iconSz).clickable { HardwareBridgeUtils.openSystemPanel(context, "wifi") }
-                )
+                if (useMinimal) {
+                    Text("W", color = if (live.isWifi) sbActiveCol else sbIconCol.copy(alpha = 0.35f), fontSize = (fs - 2).coerceAtLeast(8f).sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { HardwareBridgeUtils.openSystemPanel(context, "wifi") })
+                } else {
+                    Icon(
+                        imageVector = when {
+                            live.isWifi && useSharp -> Icons.Outlined.Wifi
+                            live.isWifi -> Icons.Rounded.Wifi
+                            useSharp -> Icons.Outlined.WifiOff
+                            else -> Icons.Rounded.WifiOff
+                        },
+                        contentDescription = "Wi-Fi",
+                        tint = if (live.isWifi) sbActiveCol else sbIconCol.copy(alpha = 0.38f),
+                        modifier = Modifier.size(iconSz).clickable { HardwareBridgeUtils.openSystemPanel(context, "wifi") }
+                    )
+                }
             }
             if (settings.statusBarShowMobile) {
-                Icon(
-                    imageVector = when {
-                        live.isAirplane -> Icons.Rounded.AirplanemodeActive
-                        live.isCellular -> Icons.Rounded.SignalCellularAlt
-                        else -> Icons.Rounded.SignalCellularNodata
-                    },
-                    contentDescription = "Мобильная сеть",
-                    tint = when {
-                        live.isAirplane -> tokens.warning
-                        live.isCellular -> tokens.success
-                        else -> tokens.textMuted.copy(alpha = 0.4f)
-                    },
-                    modifier = Modifier.size(iconSz)
-                )
+                if (useMinimal) {
+                    val mTxt = if (live.isAirplane) "✈" else if (live.isCellular) "LTE" else "×"
+                    Text(mTxt, color = if (live.isAirplane) tokens.warning else if (live.isCellular) sbActiveCol else sbIconCol.copy(alpha = 0.4f), fontSize = (fs - 2).coerceAtLeast(8f).sp, fontWeight = FontWeight.Bold)
+                } else {
+                    Icon(
+                        imageVector = when {
+                            live.isAirplane -> if (useSharp) Icons.Outlined.AirplanemodeActive else Icons.Rounded.AirplanemodeActive
+                            live.isCellular -> if (useSharp) Icons.Outlined.SignalCellularAlt else Icons.Rounded.SignalCellularAlt
+                            else -> if (useSharp) Icons.Outlined.SignalCellularNodata else Icons.Rounded.SignalCellularNodata
+                        },
+                        contentDescription = "Мобильная сеть",
+                        tint = when {
+                            live.isAirplane -> tokens.warning
+                            live.isCellular -> sbActiveCol
+                            else -> sbIconCol.copy(alpha = 0.4f)
+                        },
+                        modifier = Modifier.size(iconSz)
+                    )
+                }
             }
             if (settings.statusBarShowNet && !settings.statusBarShowWifi && !settings.statusBarShowMobile) {
-                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(if (live.isOnline) tokens.success else tokens.danger))
+                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(if (live.isOnline) sbActiveCol else tokens.danger))
             }
             if (settings.statusBarShowStorage) {
-                Text(storageSizeLabel, color = tokens.textMuted, fontSize = (fs - 2).coerceAtLeast(8f).sp)
+                Text(storageSizeLabel, color = sbMutedCol, fontSize = (fs - 2).coerceAtLeast(8f).sp)
             }
             if (settings.statusBarShowTemp && live.batteryTempC > 0f) {
-                Text("${live.batteryTempC.toInt()}°", color = tokens.textMuted, fontSize = (fs - 1).coerceAtLeast(9f).sp)
+                Text("${live.batteryTempC.toInt()}°", color = sbMutedCol, fontSize = (fs - 1).coerceAtLeast(8f).sp)
             }
             if (settings.statusBarShowBattery) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -473,16 +567,16 @@ fun OsStatusBar(
                         Icon(
                             imageVector = Icons.Rounded.Bolt,
                             contentDescription = "Зарядка",
-                            tint = Color(0xFFFACC15),
+                            tint = sbBoltCol,
                             modifier = Modifier.size(iconSz).alpha(boltAlpha)
                         )
                     }
                     Text(
                         text = "${live.batteryPct}%",
                         color = when {
-                            live.isCharging -> tokens.success
+                            live.isCharging -> sbActiveCol
                             live.batteryPct <= 15 -> tokens.danger
-                            else -> tokens.text
+                            else -> sbTextCol
                         },
                         fontSize = fs.sp,
                         fontWeight = FontWeight.Bold
@@ -490,7 +584,7 @@ fun OsStatusBar(
                 }
             }
             if (hasPassword) {
-                Text("🔒", fontSize = (fs - 1).coerceAtLeast(9f).sp)
+                Text("🔒", fontSize = (fs - 1).coerceAtLeast(8f).sp)
             }
         }
     }

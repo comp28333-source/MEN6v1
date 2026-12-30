@@ -375,9 +375,12 @@ internal fun SystemSettingsTab(
             NeuActionPill("⚙ Ярлык Настроек", tokens, modifier = Modifier.weight(1f)) {
                 vm.addSpecialShortcut("settings", "НАСТРОЙКИ", "vec:sliders|${settings.accent}", null)
             }
-            NeuActionPill("📱 Ярлык Приложений", tokens, modifier = Modifier.weight(1f)) {
+            NeuActionPill("📱 Приложения", tokens, modifier = Modifier.weight(1f)) {
                 vm.addSpecialShortcut("drawer", "ПРИЛОЖЕНИЯ", "vec:grid|${settings.accent}", null)
             }
+        }
+        NeuActionPill("⚡ Добавить мини-виджет ОЗУ (оптимизация) на стол", tokens, modifier = Modifier.fillMaxWidth()) {
+            vm.addSpecialShortcut("ram_boost", "ОЗУ ⚡", "", null)
         }
 
         NeuSectionLabel("ЖЕСТЫ", tokens)
@@ -479,13 +482,26 @@ internal fun DesktopGridSettingsTab(
         NeuSliderRow("ОТСТУП ПО ВЕРТИКАЛИ", settings.iconGapY.toFloat(), 4f..36f, "DP", tokens) { v -> vm.updateSettings { it.copy(iconGapY = v.roundToInt()) } }
         NeuCheckRow("ПОКАЗЫВАТЬ ИКОНКИ В РЕЖИМЕ «СПИСОК»", settings.showIconsInList, tokens) { v -> vm.updateSettings(true) { it.copy(showIconsInList = v) } }
 
-        NeuSectionLabel("ПАПКИ", tokens)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-            NeuChoiceChip("⊞ Сетка", settings.categoryStyle != "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryStyle = "icons") } }
-            NeuChoiceChip("☰ Список", settings.categoryStyle == "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryStyle = "list") } }
+        NeuSectionLabel("КАТЕГОРИИ / ПАПКИ (ОБЩИЕ НАСТРОЙКИ ПО УМОЛЧАНИЮ)", tokens)
+        Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("⊞ Сетка", settings.categoryStyle != "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryStyle = "icons") } }
+                NeuChoiceChip("☰ Список", settings.categoryStyle == "list", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryStyle = "list") } }
+            }
+            NeuSliderRow("КОЛОНОК В ОКНЕ ПАПКИ", settings.folderCols.toFloat(), 2f..6f, "", tokens) { v -> vm.updateSettings { it.copy(folderCols = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ИКОНОК В ПАПКАХ", settings.categoryIconSize.toFloat(), 36f..96f, "DP", tokens) { v -> vm.updateSettings { it.copy(categoryIconSize = v.roundToInt()) } }
+            NeuSliderRow("РАЗМЕР ШРИФТА В ПАПКАХ", settings.categoryFontSize.toFloat(), 8f..22f, "SP", tokens) { v -> vm.updateSettings { it.copy(categoryFontSize = v.roundToInt()) } }
+            NeuSliderRow("ОТСТУП В ПАПКАХ (ГОРИЗ.)", settings.categoryIconGapX.toFloat(), 2f..32f, "DP", tokens) { v -> vm.updateSettings { it.copy(categoryIconGapX = v.roundToInt()) } }
+            NeuSliderRow("ОТСТУП В ПАПКАХ (ВЕРТ.)", settings.categoryIconGapY.toFloat(), 4f..36f, "DP", tokens) { v -> vm.updateSettings { it.copy(categoryIconGapY = v.roundToInt()) } }
+            NeuSliderRow("АНИМАЦИЯ ПАПКИ (0 = ВЫКЛ)", settings.folderAnimMs.toFloat(), 0f..450f, " МС", tokens) { v -> vm.updateSettings { it.copy(folderAnimMs = v.roundToInt()) } }
+            NeuCheckRow("Иконки в списке внутри папок", settings.categoryShowIconsInList, tokens) { v -> vm.updateSettings(true) { it.copy(categoryShowIconsInList = v) } }
+            NeuSectionLabel("ТЕМА ВСЕХ ПАПОК ПО УМОЛЧАНИЮ", tokens)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                NeuChoiceChip("Как система", settings.categoryTheme == "inherit", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryTheme = "inherit") } }
+                NeuChoiceChip("Тёмная", settings.categoryTheme == "flat_dark", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryTheme = "flat_dark") } }
+                NeuChoiceChip("Светлая", settings.categoryTheme == "flat_light", tokens, Modifier.weight(1f)) { vm.updateSettings(true) { it.copy(categoryTheme = "flat_light") } }
+            }
         }
-        NeuSliderRow("КОЛОНОК В ОКНЕ ПАПКИ", settings.folderCols.toFloat(), 2f..6f, "", tokens) { v -> vm.updateSettings { it.copy(folderCols = v.roundToInt()) } }
-        NeuSliderRow("АНИМАЦИЯ ПАПКИ (0 = ВЫКЛ)", settings.folderAnimMs.toFloat(), 0f..450f, " МС", tokens) { v -> vm.updateSettings { it.copy(folderAnimMs = v.roundToInt()) } }
 
         NeuSectionLabel("МЕНЮ ВСЕХ ПРИЛОЖЕНИЙ (APP DRAWER)", tokens)
         Column(modifier = Modifier.fillMaxWidth().neuInset(tokens).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

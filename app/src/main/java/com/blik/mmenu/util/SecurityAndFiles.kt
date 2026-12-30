@@ -254,6 +254,42 @@ object DeviceStatsUtils {
         }
     }
 
+
+    fun getRamUsageSummary(context: Context): Triple<Int, Int, Int> {
+        return runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val mi = ActivityManager.MemoryInfo()
+            am.getMemoryInfo(mi)
+            val totalMb = (mi.totalMem / (1024L * 1024L)).toInt().coerceAtLeast(1)
+            val availMb = (mi.availMem / (1024L * 1024L)).toInt().coerceAtLeast(0)
+            val usedPct = (((totalMb - availMb) * 100f) / totalMb).roundToInt().coerceIn(0, 100)
+            Triple(availMb, totalMb, usedPct)
+        }.getOrDefault(Triple(0, 100, 0))
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    fun optimizeDeviceMemory(context: Context): Triple<Int, Int, Int> {
+        val before = getRamUsageSummary(context).first
+        runCatching {
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            val pm = context.packageManager
+            val apps = pm.getInstalledApplications(0)
+            for (ai in apps) {
+                val pkg = ai.packageName
+                if (pkg == context.packageName || pkg.contains("termux") || pkg.contains("systemui")) continue
+                if ((ai.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0) continue
+                runCatching { am.killBackgroundProcesses(pkg) }
+            }
+        }
+        runCatching {
+            System.runFinalization()
+            System.gc()
+        }
+        val (afterAvail, totalMb, usedPct) = getRamUsageSummary(context)
+        val freedMb = (afterAvail - before).coerceAtLeast(0)
+        return Triple(freedMb, afterAvail, usedPct)
+    }
+
     fun getBatteryPercent(context: Context): Int {
         val bm = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager ?: return 100
         return bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY).coerceIn(0, 100)
