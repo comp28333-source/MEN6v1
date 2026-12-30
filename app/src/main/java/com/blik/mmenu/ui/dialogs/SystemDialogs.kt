@@ -284,7 +284,7 @@ fun ActionSheetModal(
                     onDismiss()
                     vm.editingWidgetId.value = item.id
                 }
-            } else if (isApp || item.type == "settings" || item.type == "drawer" || item.type == "ram_boost" || item.type == "ram_boost") {
+            } else if (isApp || item.type == "settings" || item.type == "drawer" || item.type == "ram_boost") {
                 SheetActionBtn("✎ Иконка, название и настройки", tokens) {
                     onDismiss()
                     vm.editingAppId.value = item.id

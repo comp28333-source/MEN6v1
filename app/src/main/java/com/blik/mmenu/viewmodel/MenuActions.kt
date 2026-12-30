@@ -833,7 +833,7 @@ fun MenuViewModel.saveAndroidAppItem(
     locked: Boolean,
     keepAliveInBg: Boolean = false
 ) {
-    val existing = _items.value.find { it.id == itemId && (it.type == "app" || it.type == "drawer" || it.type == "settings" || it.type == "ram_boost" || it.type == "ram_boost") } ?: return
+    val existing = _items.value.find { it.id == itemId && (it.type == "app" || it.type == "drawer" || it.type == "settings" || it.type == "ram_boost") } ?: return
     if (locked && _vaultPasswordHash.value.isBlank() && _passwordHash.value.isBlank()) {
         showToast("Задайте отдельный пароль Сейфа")
         showVaultSetupModal.value = true
